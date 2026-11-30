@@ -48,7 +48,7 @@ def test_trip_results_follow_report_summary(bl):
     assert f["status"] == "Submitted"
     res = {t["type"]: (t["result"], t["note"]) for t in f["trips"]}
     assert res["App House"] == ("Done", "")
-    assert res["App Office"] == ("Done", "Negative")                 # LOI problem read from the office remark -> repeated in Due
+    assert res["App Office"][0] == "Due" and res["App Office"][1].startswith("LOI")   # v20: the LOI problem of the office remark is only Due
     assert res["BS"] == ("–", "Canceled")                            # canceled, left out of the summary
     assert f["summary_due"].startswith("LOI (")
     p = _by(b, "PL-20261020000003")

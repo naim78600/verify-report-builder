@@ -220,10 +220,14 @@ def test_timeline_submission_history_and_last_update(run):
 def test_excel_sheets_and_cells(run, tmp_path):
     h, *_ = run
     paths = write_history_outputs(h, tmp_path / "out")
-    # v16: Excel (trip-wise "File History" sheet first) + the same page as an A4 PDF
-    assert len(paths) == 2 and re.fullmatch(r"File_History_\d{4}-\d\d-\d\d_\d{4}\.xlsx", paths[0].name)
-    assert paths[1].suffix == ".pdf" and paths[1].read_bytes()[:5] == b"%PDF-" and b"FiraSans" in paths[1].read_bytes()
-    wb = load_workbook(paths[0])
+    # v20: the NEW tracker format (Excel + PDF) first, then the detailed workbook "..._Details.xlsx"
+    assert len(paths) == 3 and re.fullmatch(r"File_History_\d{4}-\d\d-\d\d_\d{4}\.xlsx", paths[0].name)
+    assert paths[1].suffix == ".pdf" and paths[1].read_bytes()[:5] == b"%PDF-"
+    assert paths[2].name.endswith("_Details.xlsx")
+    nw = load_workbook(paths[0])
+    assert nw.sheetnames[0] == "File History" and nw["File History"].cell(6, 8).value == "Verification items (asked by bank)"
+    assert "Not found" in nw.sheetnames
+    wb = load_workbook(paths[2])
     assert wb.sheetnames == ["File History"] + SHEETS
     ws = wb["Summary"]
     rows = {ws.cell(r, 1).value: [ws.cell(r, c).value for c in range(1, 12)] for r in range(4, ws.max_row + 1)}

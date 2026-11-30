@@ -204,6 +204,7 @@ def main():
     app.slot.set("7pm")
     for k in ("excel", "pdf"):
         app.opts[k].set(True)
+    app.opts["fmt"].set("both")                                           # v20: Classic + New
     if "mail" in app.opts:
         app.opts["mail"].set(False)
     app._sync_ui()
@@ -218,6 +219,10 @@ def main():
         fail(f"outputs missing: {app.out_files}")
     if not all(p.exists() and p.stat().st_size > 2000 for p in app.out_files):
         fail("an output file is empty")
+    if len([p for p in app.out_files if p.stem.endswith("_NEW")]) != 2:
+        fail(f"v20: the NEW-format Excel + PDF are missing: {[p.name for p in app.out_files]}")
+    classic_x = next(p for p in app.out_files if p.suffix == ".xlsx" and not p.stem.endswith("_NEW"))
+    new_x = next(p for p in app.out_files if p.suffix == ".xlsx" and p.stem.endswith("_NEW"))
     if app.last_prime is None or not app.last_prime.complete:
         fail("no Complete rows from the mock scenario")
     if any(k == "showerror" for k, _a in shown):
@@ -304,14 +309,34 @@ def main():
         fail(f"file history did not finish; status: {app.status.get()!r}; boxes: {shown}")
     if any(k == "showerror" for k, _a in shown):
         fail(f"an error box was shown for the file history: {shown}")
-    hx = [p for p in app.out_files if p.suffix == ".xlsx"]
+    hx = [p for p in app.out_files if p.suffix == ".xlsx" and p.stem.endswith("_Details")]
     if not hx:
-        fail("file history has no Excel")
+        fail("file history has no details Excel")
     hwb = load_workbook(hx[0])
     if "Not Found" not in hwb.sheetnames or "Applicant Name (given)" not in [c.value for c in hwb["Summary"][3]]:
         fail(f"file history workbook is incomplete: {hwb.sheetnames}")
-    if hwb.sheetnames[0] != "File History" or not [p for p in app.out_files if p.suffix == ".pdf"]:
-        fail(f"v16 trip-wise page missing: sheets {hwb.sheetnames}, outputs {[p.name for p in app.out_files]}")
+    nx = [p for p in app.out_files if p.suffix == ".xlsx" and not p.stem.endswith("_Details")]
+    if not nx or load_workbook(nx[0]).sheetnames[0] != "File History" or not [p for p in app.out_files if p.suffix == ".pdf"]:
+        fail(f"v20 new-format file history missing: outputs {[p.name for p in app.out_files]}")
+
+    step("v20 compare through the window (Classic Excel as System, NEW Excel as VRB: every row matches)")
+    app.rtype.set("compare")
+    app._sync_ui()
+    pump(app, 0.3)
+    if not app.c_cmp.winfo_ismapped():
+        fail("the compare card is not shown")
+    app.cmp_files = {"system": classic_x, "vrb": new_x}
+    app.cmp_date.var.set("02-11-2026")
+    app.cmp_time.set("6:15 PM")
+    app.out_files = []
+    shown.clear()
+    app._go()
+    if not pump(app, until=lambda: finished(app)):
+        fail(f"compare did not finish; status: {app.status.get()!r}; boxes: {shown}")
+    if sorted(p.suffix for p in app.out_files) != [".pdf", ".xlsx"] or any(k == "showerror" for k, _a in shown):
+        fail(f"compare outputs: {app.out_files}; boxes: {shown}")
+    if "mismatch 0" not in app.status.get() and "অমিল 0" not in app.status.get():
+        fail(f"v20: the same data in two formats must match everywhere; status: {app.status.get()!r}")
 
     step("settings saved without the password")
     sf = config.SETTINGS_FILE

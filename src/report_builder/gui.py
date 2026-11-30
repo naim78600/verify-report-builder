@@ -22,7 +22,10 @@ from .excel import build_workbook
 from .gui_mail import MailDialog, SentLogDialog, SignatureDialog
 from .file_history import HistoryConfig, collect_history, parse_ids_file, parse_ids_text
 from .history_excel import write_history_outputs, write_history_template
-from .reports import write_prime_outputs, write_recpv_workbook
+from .reports import _stem as prime_stem, write_prime_outputs, write_recpv_workbook
+from .tracker_new import write_new_tracker
+from .compare_trackers import run_compare
+from .list_reader import PICK_PATTERNS
 from .monthly_bill import build_month_bill, month_name, month_window
 from .bill_out import bill_attachments, pdf_from_excel, write_month_bill
 from .i18n import L, error_text, progress_text
@@ -163,7 +166,8 @@ class ReportsPage(tk.Frame):
                 ("bill", L("মাসিক বিল (Card + Loan)", "Monthly bill (Card + Loan)"), L("মাস বাছুন: ওই মাসে তৈরি হওয়া সব ফাইল / Re-CPV / extra ট্রিপের বিল — Excel + PDF", "Pick a month: the bill of every file / Re-CPV / extra trip created in that month - Excel + PDF")),
                 ("recpv", L("Re-CPV সহ বিস্তারিত এক্সেল", "Detailed Excel with Re-CPV"), L("প্রতি ফাইলের নিচে Re-CPV/Extra + Calculation শিট", "Re-CPV / Extra under each file + Calculation sheet")),
                 ("v1", L("সাধারণ বিস্তারিত এক্সেল", "Plain detailed Excel"), L("ফাইল ও ট্রিপের পুরো রিপোর্ট (আগের ভার্সনের মতো)", "Full report of files and trips (as in the old versions)")),
-                ("history", L("ফাইল হিস্টরি", "File history"), L("ফাইল নম্বরের Excel/CSV দিন: প্রতিটি ফাইলের শুরু থেকে শেষ পর্যন্ত পুরো ইতিহাস", "Give an Excel/CSV of file numbers: the whole history of each file from start to end"))):
+                ("history", L("ফাইল হিস্টরি", "File history"), L("ফাইল নম্বরের Excel/CSV দিন: প্রতিটি ফাইলের শুরু থেকে শেষ পর্যন্ত পুরো ইতিহাস", "Give an Excel/CSV of file numbers: the whole history of each file from start to end")),
+                ("compare", L("তুলনা: VRB বনাম System", "Compare: VRB vs System"), L("System ও VRB-এর ট্র্যাকার (Excel বা PDF) দিন: ফাইল ধরে ধরে মিল / অমিল — PDF + Excel", "Give the System's and VRB's tracker (Excel or PDF): file by file, match / mismatch - PDF + Excel"))):
             Tile(b, f, val, title, help_, self.rtype, self._sync_ui).pack(fill="x", pady=3)
 
         # ---- 2 (tracker only): date + phase --------------------------------------
@@ -205,6 +209,15 @@ class ReportsPage(tk.Frame):
                                  fg=P["text"], anchor="w", highlightthickness=0, selectcolor="white", command=self._sync_ui)
             cbx.pack(fill="x", anchor="w")
             self.opt_boxes.append((key, cbx))
+        # v20: the tracker's format - New (approved 01-12-2026, default) / Classic (as before) / both
+        frow = tk.Frame(b, bg=P["card"])
+        frow.pack(fill="x", anchor="w", pady=(6, 0))
+        tk.Label(frow, text=L("ট্র্যাকারের ফরম্যাট:", "Tracker format:"), bg=P["card"], fg=P["text"], font=f.body).pack(side="left")
+        fmt = self.settings.get("opt_fmt", "new")
+        self.opts["fmt"] = tk.StringVar(value=fmt if fmt in ("new", "classic", "both") else "new")
+        for val, text in (("new", L("নতুন", "New")), ("classic", L("ক্লাসিক", "Classic")), ("both", L("দুটোই", "Both"))):
+            tk.Radiobutton(frow, text=text, value=val, variable=self.opts["fmt"], bg=P["card"], activebackground=P["card"], font=f.body,
+                           fg=P["text"], highlightthickness=0, selectcolor="white").pack(side="left", padx=(6, 0))
 
         # ---- 2 (monthly bill only): month ---------------------------------------------------
         cbill = Card(colA, f, L("বিলের মাস", "Bill month"), L("১", "1"))
@@ -282,6 +295,33 @@ class ReportsPage(tk.Frame):
 
     def _choose_dir(self):
         d = filedialog.askdirectory(initialdir=str(self.out_dir), title=L("রিপোর্ট কোথায় সেভ হবে?", "Where should reports be saved?"))
+        # ---- 2/4 (v20 compare only) -------------------------------------------------------------------
+        cc = Card(colA, f, L("দুটি ট্র্যাকার দিন", "Give the two trackers"), L("১", "1"))
+        self.c_cmp = cc
+        b = cc.body
+        self.cmp_files = {"system": None, "vrb": None}
+        self.cmp_labels = {}
+        for key, text in (("system", L("System-এর ট্র্যাকার", "System's tracker")), ("vrb", L("VRB-এর ট্র্যাকার", "VRB's tracker"))):
+            row = tk.Frame(b, bg=P["card"])
+            row.pack(fill="x", pady=(0, 6))
+            Button(row, "📄  " + text, lambda k=key: self._pick_cmp(k), kind="secondary", font=f.body, padx=12, pady=7).pack(side="left")
+            self.cmp_labels[key] = tk.Label(row, text=L("Excel বা PDF বাছুন", "Choose the Excel or PDF"), bg=P["card"], fg=P["mute"], font=f.small,
+                                            anchor="w", wraplength=200, justify="left")
+            self.cmp_labels[key].pack(side="left", padx=10)
+        trow = tk.Frame(b, bg=P["card"])
+        trow.pack(fill="x", pady=(4, 0))
+        tk.Label(trow, text=L("System-এর ডেটার সময়", "System data time"), bg=P["card"], fg=P["text"], font=f.small).pack(side="left")
+        self.cmp_date = DateField(trow, f, today)
+        self.cmp_date.pack(side="left", padx=(6, 6))
+        self.cmp_time = tk.StringVar(value="12:00 PM")
+        Entry(trow, f, self.cmp_time, width=9, justify="center").pack(side="left", ipady=4)
+        vrow = tk.Frame(b, bg=P["card"])
+        vrow.pack(fill="x", pady=(6, 0))
+        tk.Label(vrow, text=L("VRB-এর ডেটার সময় (ঐচ্ছিক)", "VRB data time (optional)"), bg=P["card"], fg=P["text"], font=f.small).pack(side="left")
+        self.cmp_vtime = tk.StringVar(value="")
+        Entry(vrow, f, self.cmp_vtime, width=9, justify="center").pack(side="left", padx=(6, 0), ipady=4)
+        tk.Label(b, text=L("Excel দিলে প্রতিটি কলাম মেলানো হয় (সবচেয়ে নির্ভুল)। PDF দিলে শুধু ফাইল নম্বর আর Complete / Incomplete মেলে। System-এর সময়ের পরে ড্যাশবোর্ডে বদলানো ফাইল ‘Changed after the System report’ লেখা থাকে — ভুল নয়।", "With Excel every column is compared (most exact). With a PDF only the file numbers and Complete / Incomplete are compared. A file that changed on the dashboard after the System time says ‘Changed after the System report’ - not an error."),
+                 bg=P["card"], fg=P["mute"], font=f.tiny, anchor="w", justify="left", wraplength=380).pack(fill="x", pady=(8, 0))
         if d:
             self.out_dir = Path(d)
             self.shell.set_out_dir(self.out_dir)
@@ -289,16 +329,19 @@ class ReportsPage(tk.Frame):
     def _sync_ui(self):
         hist = self.rtype.get() == "history"
         rt = self.rtype.get()
-        for w in (self.c2, self.c_trk, self.c_hist, self.c4, self.c_bill):
+        for w in (self.c2, self.c_trk, self.c_hist, self.c4, self.c_bill, self.c_cmp):
             w.pack_forget()
         if hist:
             self.c_hist.pack(fill="x")
+        elif rt == "compare":
+            self.c_cmp.pack(fill="x")
         elif rt == "bill":
             self.c_bill.pack(fill="x")
         else:
             (self.c_trk if rt == "tracker" else self.c2).pack(fill="x")
             self.c4.pack(fill="x", pady=(10, 0))
-        self.go_btn.config(text=L("ইতিহাস তৈরি করুন", "Make history") if hist else (L("বিল তৈরি করুন", "Make bill") if rt == "bill" else L("রিপোর্ট তৈরি করুন", "Make report")))
+        self.go_btn.config(text=L("ইতিহাস তৈরি করুন", "Make history") if hist else (L("বিল তৈরি করুন", "Make bill") if rt == "bill" else
+                           (L("তুলনা করুন", "Compare") if rt == "compare" else L("রিপোর্ট তৈরি করুন", "Make report"))))
         rng = self.period.get() == "range"
         self.days_entry.enable(not rng)
         for ch in self.chips:
@@ -375,6 +418,9 @@ class ReportsPage(tk.Frame):
         return web, api
 
     def _go(self):
+        if self.rtype.get() == "compare":                    # v20: needs no login - only the two files are read
+            self._go_compare()
+            return
         inp = self._inputs()
         if inp is None:
             return
@@ -446,7 +492,13 @@ class ReportsPage(tk.Frame):
         try:
             d = collect_prime(cfg, lambda *a: self.q.put(("progress", *a)), self.cancel)
             self.q.put(("progress", "write", 0, 1, L("Excel / PDF তৈরি হচ্ছে…", "Making the Excel / PDF…")))
-            paths = write_prime_outputs(d, self.out_dir, excel=opts["excel"], pdf=opts["pdf"])
+            fmt = opts.get("fmt") or "new"
+            paths = []
+            if fmt in ("classic", "both"):
+                paths += write_prime_outputs(d, self.out_dir, excel=opts["excel"], pdf=opts["pdf"])
+            if fmt in ("new", "both"):
+                paths += write_new_tracker(d, self.out_dir, prime_stem(d), excel=opts["excel"], pdf=opts["pdf"],
+                                           suffix="_NEW" if fmt == "both" else "")
             self.q.put(("prime_done", paths, d, bool(opts.get("mail"))))
         except Cancelled:
             self.q.put(("cancelled",))
@@ -500,7 +552,7 @@ class ReportsPage(tk.Frame):
     # ---- file history input -------------------------------------------------------------------------
     def _pick_ids_file(self):
         paths = filedialog.askopenfilenames(title=L("ফাইল নম্বরের তালিকা বাছুন (একাধিক ছবি চলবে)", "Choose the list of file numbers (several photos are fine)"),
-                                            filetypes=[("Excel / CSV / PDF / Photo", "*.xlsx *.xlsm *.csv *.txt *.pdf *.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff"),
+                                            filetypes=[("Excel / CSV / PDF / Photo", PICK_PATTERNS),
                                                        ("All", "*.*")])
         if not paths:
             return
@@ -563,6 +615,61 @@ class ReportsPage(tk.Frame):
         ids = self._collect_ids()
         n, named = len(ids), sum(1 for e in ids if getattr(e, "name", ""))
         self.hist_count.config(text=(L(f"✓ {n} টি ফাইল নম্বর পাওয়া গেছে", f"✓ {n} file numbers found") + (L(f" (আবেদনকারীর নামসহ: {named} টি)", f" (with applicant name: {named})") if named else "")) if n else "")
+
+    # ---- v20 compare ---------------------------------------------------------------------------------
+    def _pick_cmp(self, key: str):
+        p = filedialog.askopenfilename(title=L("ট্র্যাকার (Excel বা PDF)", "Tracker (Excel or PDF)"),
+                                       filetypes=[("Excel / PDF", "*.xlsx *.xlsm *.pdf *.XLSX *.PDF"), ("All", "*.*")])
+        if not p:
+            return
+        p = Path(p)
+        self.cmp_files[key] = p
+        self.cmp_labels[key].config(text=p.name[:60], fg=P["text"])
+        if key == "system":                                   # the date / phase in the name fill the System time
+            import re as _re
+            m = _re.search(r"(\d{4})-(\d\d)-(\d\d)", p.name)
+            if m:
+                self.cmp_date.var.set(f"{m[3]}-{m[2]}-{m[1]}")
+            if _re.search(r"phase\s*_?2|2nd", p.name, _re.I):
+                self.cmp_time.set("6:15 PM")
+            elif _re.search(r"phase\s*_?1|1st", p.name, _re.I):
+                self.cmp_time.set("12:00 PM")
+
+    @staticmethod
+    def _parse_time(day: date, txt: str):
+        t = (txt or "").strip().upper().replace(".", ":")
+        for fmt in ("%I:%M %p", "%I:%M%p", "%H:%M", "%I %p", "%I%p"):
+            try:
+                return datetime.combine(day, datetime.strptime(t, fmt).time())
+            except ValueError:
+                continue
+        return None
+
+    def _go_compare(self):
+        sysf, vrbf = self.cmp_files.get("system"), self.cmp_files.get("vrb")
+        if not sysf or not vrbf:
+            messagebox.showwarning(L("ফাইল নেই", "Files missing"), L("System ও VRB — দুটি ট্র্যাকারই বাছুন।", "Choose both trackers: System and VRB."))
+            return
+        day = self.cmp_date.get()
+        sys_at = self._parse_time(day, self.cmp_time.get()) if day else None
+        if not sys_at:
+            messagebox.showwarning(L("সময় ঠিক নেই", "Time not right"), L("System-এর তারিখ ও সময় দিন, যেমন 25-11-2026 আর 12:00 PM।", "Give the System's date and time, e.g. 25-11-2026 and 12:00 PM."))
+            return
+        vrb_at = self._parse_time(day, self.cmp_vtime.get()) if self.cmp_vtime.get().strip() else None
+        config.save_settings({"rtype": "compare", "out_dir": str(self.out_dir)})
+        self._busy()
+
+        def work():
+            try:
+                self.q.put(("progress", "write", 0, 1, L("তুলনা হচ্ছে…", "Comparing…")))
+                paths, cards = run_compare(sysf, vrbf, sys_at, self.out_dir, vrb_at, self.settings.get("org_name", config.DEFAULT_ORG))
+                self.q.put(("cmp_done", paths, cards))
+            except PermissionError:
+                self.q.put(("error", L("আগের তুলনার ফাইলটি খোলা আছে। বন্ধ করে আবার চেষ্টা করুন।", "The previous comparison file is open. Close it and try again.")))
+            except Exception as exc:                          # noqa: BLE001
+                self.q.put(("error", L(f"তুলনা করা যায়নি: {type(exc).__name__}: {exc}", f"Could not compare: {type(exc).__name__}: {exc}")))
+        self.worker = threading.Thread(target=work, daemon=True)
+        self.worker.start()
 
     def _save_hist_template(self):
         path = filedialog.asksaveasfilename(title=L("নমুনা Excel সংরক্ষণ", "Save the sample Excel"), defaultextension=".xlsx", initialfile="File_History_Format.xlsx",
@@ -692,6 +799,16 @@ class ReportsPage(tk.Frame):
                     if d.failed:
                         txt += L(f"\n⚠ {len(d.failed)} টি ফাইল পড়া যায়নি — বিল অসম্পূর্ণ হতে পারে, আবার চালান।", f"\n⚠ {len(d.failed)} files could not be read - the bill may be incomplete, run it again.")
                     self.status.set(txt)
+                    self._show_results(paths, False)
+                elif kind == "cmp_done":
+                    _, paths, cards = msg
+                    self.out_files = paths
+                    self._finish_ui()
+                    self.bar.set(1)
+                    self.stepper.set(len(STAGES))
+                    n = {k: sum(1 for c in cards if c["state"] == k) for k in ("OK", "TIMING", "DIFF")}
+                    self.status.set(L(f"সম্পন্ন!  {len(cards)} সারি — মিল {n['OK']} · System-এর পরে বদলেছে {n['TIMING']} · অমিল {n['DIFF']}",
+                                      f"Done!  {len(cards)} rows - match {n['OK']} · changed after the System {n['TIMING']} · mismatch {n['DIFF']}"))
                     self._show_results(paths, False)
                 elif kind == "hist_done":
                     _, paths, h = msg

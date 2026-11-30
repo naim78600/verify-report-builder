@@ -145,7 +145,7 @@ def plain(lines: list) -> str:
 # ==============================================================================================================
 # v18.0.3: English only in the bank's tracker (PDF + Excel) - banks do not take Bangla text in the report.
 # ==============================================================================================================
-_BN = "\u0980-\u09FF\u200C\u200D"
+_BN = "\u0980-\u09FF\u0964\u0965\u200C\u200D"       # v20: the danda "।" / "॥" (Devanagari block) is Bangla text too
 _BN_RUN = re.compile(rf"[{_BN}]+(?:[ ,.\-/:;।]+[{_BN}]+)*")
 _BN_THEN_EN = re.compile(rf"[{_BN}]+(?:[ ,.\-/:;।]+[{_BN}]+)*\s*\(([^(){_BN}]*[A-Za-z][^(){_BN}]*)\)")
 BANGLA_NOTE = "(written in Bangla on the dashboard)"

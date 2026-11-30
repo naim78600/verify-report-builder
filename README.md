@@ -1,6 +1,6 @@
-# Verify Report Builder — Version 18 (ভেরিফাই রিপোর্ট বিল্ডার)
+# Verify Report Builder — Version 20 (ভেরিফাই রিপোর্ট বিল্ডার)
 
-**Version 18.1.0** · Prime Bank PLC · LankaBangla Finance · Barikoi Technologies Limited
+**Version 20.0.0** · Prime Bank PLC · LankaBangla Finance · Barikoi Technologies Limited
 
 Windows ও Mac এর জন্য ডেস্কটপ সফটওয়্যার। Verify ড্যাশবোর্ড থেকে Prime Bank PLC-এর ফাইল সংগ্রহ করে **দৈনিক সাবমিশন ট্র্যাকার** (Complete + Incomplete, Excel + PDF) বানায় এবং **সরাসরি ব্যাংককে ইমেইল** পাঠায়।
 **Verify থেকে শুধু তথ্য পড়ে (GET); কোনো তথ্য বদলায় না।** লগইন পাসওয়ার্ড ও ইমেইলের App Password কোথাও সংরক্ষণ হয় না।
@@ -171,6 +171,9 @@ Chrome → `chrome://extensions` → **Developer mode** চালু → **Load 
 - **লাইভ ৯০ দিনের ডেটায় ফল:** ১৫২৫ সারির মধ্যে ৫৯৪টিতে Appointment ও ২১৫টিতে নতুন ট্রিপের কারণে SLA restart; SLA Breach ৫১১ থেকে ১০২।
 
 ---
+
+### Version 20.0.0 (১ ডিসেম্বর) — নতুন ট্র্যাকার ফরম্যাট, তুলনা (VRB বনাম System), যেকোনো ছবি থেকে ফাইল হিস্টরি
+দৈনিক ট্র্যাকারের নতুন ফরম্যাট (৫ রঙিন ভাগ, Verification items (asked by bank), DONE / DUE শব্দে; Excel = PDF লাইন ধরে, ফিল্টারসহ) — ক্লাসিকও আছে (নতুন / ক্লাসিক / দুটোই)। নেগেটিভ শুধু DUE-তে। ফাইল হিস্টরি নতুন ফরম্যাটে। ফাইল হিস্টরিতে যেকোনো ছবি (HEIC, GIF, AVIF, নাম ছাড়া ফাইল, স্ক্যান PDF)। নতুন রিপোর্টের ধরন **তুলনা: VRB বনাম System** — ফাইল ধরে ধরে PDF + Excel। বাংলা দাঁড়ি “।” আর থাকে না। বিস্তারিত RELEASE_NOTES.md-এ।
 
 ### Version 18.1.0 (২৫ নভেম্বর) — নতুন ড্যাশবোর্ডের নতুন চেহারা (Barikoi স্টাইল)
 নতুন ড্যাশবোর্ড এক্সটেনশন 18.1.0: সবার আগে **Home** পাতা — “আজ কী করতে হবে”, সবচেয়ে জরুরি কাজ উপরে, প্রতিটির পাশে একটি বড় বোতাম যা ঠিক পাতাটি ঠিক তালিকাসহ খোলে, কাজ শেষে টিক। মেনুর প্রতিটি নামের নিচে ছোট সহজ লাইন; barikoi.com-এর মতো সাদা-সবুজ চেহারা, Inter ফন্ট, চকচকে বোতাম। আগের সব পাতা ও তথ্য একই আছে (শুধু GET)। ট্র্যাকার / বিলের নিয়ম বদলায়নি। আগে লোড করা থাকলে: `chrome://extensions` → Verify New Dashboard → Remove → ভেরিফায়ার পাতা → “নতুন ড্যাশবোর্ড (Chrome)” → Load unpacked।

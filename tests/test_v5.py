@@ -152,13 +152,13 @@ def test_the_back_office_comment_never_changes_done_or_due():
 
 def test_the_reported_trip_reads_the_remarks_not_the_comment():
     done, due = _dd(REM_500204, COMMENT)
-    assert done == "LOI (HR verifies salary certificate only)" and due == done
+    assert done == "0" and due == "LOI (HR verifies salary certificate only)" # v20: a negative item is only Due
     assert "head office" not in (done + due).lower()                       # neither the comment's wording nor a made-up refusal
 
 
 def test_an_instruction_in_the_comment_alone_is_not_a_due_item():
     # v6: a finished trip without one word of remarks is never passed silently - it says "Check" (and still not the comment's words)
-    assert _dd("", COMMENT) == ("LOI (Check - no remarks written)", "LOI (Check - no remarks written)")
+    assert _dd("", COMMENT) == ("0", "LOI (Check - no remarks written)") # v20: a negative item is only Due
     done, due = _dd("", COMMENT, submitted=False, status=2)                # not started: the reason is the status, not the comment
     assert due == "LOI (Not visited yet)" and done == "0"
 
@@ -295,7 +295,7 @@ def test_live_file_package_plus_later_document_trip_settles_the_loi_from_the_rem
     ex = _row("Extra", [(_trip(500204, "DOCUMENT", REM_500204, COMMENT, created=_D(2026, 11, 4, 16, 7)), "App")], sub)
     out = fold_complete([pk, ex])
     assert len(out) == 1
-    assert out[0].summary.done == "App House, Office, Sign, LOI (HR verifies salary certificate only), BS"
+    assert out[0].summary.done == "App House, Office, Sign, BS" # v20: a negative item is only Due
     assert out[0].summary.due == "LOI (HR verifies salary certificate only)"       # the later trip's remarks win; no made-up refusal
 
 

@@ -822,8 +822,9 @@ def analyze(views: list[TripView], submitted: bool, bank_label: str = "BS") -> S
     due = [i for i in due if not any(f.who == i.who and f.label == i.label and not (_weak(f) and _newer(i, f)) for f in fin)]
     # a weak inference ("LOI verification head office." in an Office remark) that a NEWER open trip of the same kind contradicts is not Done
     done = [d for d in done if not (_weak(d) and any(p.who == d.who and p.label == d.label and _newer(p, d) for p in due))]
-    # every problem item of Done is repeated in Due (same wording)
+    # v20 (Naim, 01-12-2026): a negative item (a problem in brackets) is ONLY Due - it is no longer listed in Done as well
     problems = [i.problem_only(info) for i in done if i.is_problem(info)]
+    done = [i for i in done if not i.is_problem(info)]
     due = _merge(problems + due)
     done, due = _head_office_loi(done, due, views)
 
