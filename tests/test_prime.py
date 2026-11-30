@@ -82,8 +82,8 @@ from report_builder.report_text import appointment_lines, last_update_lines, pla
 def test_summary_text(data):
     d, _ = data
     f2 = next(r for r in d.complete if r.file_no == "CC-20261101000002")
-    assert f2.summary.done.startswith("App House, Office, Sign, LOI")
-    assert "Head office disagree" in f2.summary.done
+    assert f2.summary.done == "App House, Office, Sign" # v20: a negative item is only Due
+    assert "Head office disagree" in f2.summary.due and "Head office disagree" not in f2.summary.done
     assert not f2.canceled and f2.billable             # v6: a Canceled trip inside a living package changes nothing for the bill
     # problems in Done are repeated in Due with the same wording; good-news notes are not
     assert "Head office disagree" in f2.summary.due and "Signed from branch" not in f2.summary.due
@@ -193,7 +193,7 @@ def test_remark_engine_samples():
                    view("DOCUMENT", 5, "Information ok.", "CHAMBER VERIFICATION")], True)
     assert s.done == "App House, Sign, Chamber" and s.due == "0"
     s = S.analyze([view("BANK", 5, "Bank statement not verified. Applicant call not received.")], True)
-    assert s.done == "BS (Call not received)"
+    assert s.done == "0" and s.due == "BS (Call not received)" # v20: a negative item is only Due
 
 
 def test_bs_label_history_and_extra_trip_names(data):
@@ -247,8 +247,8 @@ def test_done_due_convention():
              view(5, "HOUSE", 5, "Information ok.", who="PG1", role="GUARANTOR"),
              view(6, "HOUSE", 5, "Information ok.", who="Co-App", role="CO_APPLICANT")]
     s = S.analyze(views, True)
-    assert s.done == "App House, Office, LOI, BS1 (Insufficient fund), BS2, Co-App House, PG1 House"
-    assert s.due == "BS1 (Insufficient fund)"                    # the problem is repeated in Due, nothing else
+    assert s.done == "App House, Office, LOI, BS2, Co-App House, PG1 House" # v20: a negative item is only Due
+    assert s.due == "BS1 (Insufficient fund)"                    # the problem is in Due only
     assert ("BS1", "ok") in s.due_parts and (" (Insufficient fund)", "note") in s.due_parts
     # nothing wrong -> Due-0
     s = S.analyze([view(1, "HOUSE", 5, "Information ok."), view(2, "OFFICE", 5, "Information ok.")], True)
@@ -275,7 +275,7 @@ def test_report_cells_done_due_colours_and_last_update(data, tmp_path):
     d, _ = data
     f2 = next(r for r in d.complete if r.file_no == "CC-20261101000002")
     done, due = summary_lines(f2)
-    assert done[0] == ("Done-", "gb") and any(st == "dn" for _t, st in done)
+    assert done[0] == ("Done-", "gb") and not any(st == "dn" for _t, st in done) # v20: a negative item is only Due
     assert due[0] == ("Due-", "ab") and any(st == "hl" for _t, st in due) and has_due(f2)
     ok = next(r for r in d.complete if not has_due(r))
     d_ok, due_ok = summary_lines(ok)

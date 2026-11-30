@@ -20,7 +20,7 @@ from . import theme as T
 from .billing import concern_info
 from .excel import _clean
 from .history_trips import blocks
-from .history_tripwise import add_sheet as add_tripwise_sheet, build_pdf as build_tripwise_pdf
+from .history_tripwise import add_sheet as add_tripwise_sheet
 from .file_history import FileData, HistoryData, name_check, overview, submission_history, timeline, trip_label
 
 FONT = "Calibri"
@@ -384,9 +384,12 @@ def write_history_outputs(h: HistoryData, out_dir) -> list[Path]:
     out_dir = Path(out_dir)
     when = h.generated_at or datetime.now()
     stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", f"File_History_{when:%Y-%m-%d_%H%M}")
-    xlsx = build_history_excel(h, out_dir / f"{stem}.xlsx")
-    pdf = build_tripwise_pdf(blocks(h), out_dir / f"{stem}.pdf", h.org_name, when)
-    return [xlsx, pdf]
+    # v20 (Naim, 01-12-2026): the File History is written in the NEW tracker format (PDF + Excel, line by line, same colours);
+    # the detailed workbook (timeline, trips, appointments ...) is kept as "..._Details.xlsx"
+    from .tracker_new import write_history_new
+    out = write_history_new(h, out_dir, stem)
+    out.append(build_history_excel(h, out_dir / f"{stem}_Details.xlsx"))
+    return out
 
 
 # ------------------------------------------------------------------------------ input template

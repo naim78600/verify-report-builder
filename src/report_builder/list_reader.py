@@ -28,7 +28,11 @@ from pathlib import Path
 
 from .file_history import IdEntry, make_entry, parse_ids_file
 
-IMAGE_EXT = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp", ".heic")
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".pjpeg", ".bmp", ".dib", ".gif", ".tif", ".tiff", ".webp", ".heic", ".heif",
+             ".avif", ".jp2", ".ico")
+# v20: what the file dialog offers (upper case too: some Macs match the case)
+PICK_PATTERNS = " ".join(sorted({f"*{e}" for e in (".xlsx", ".xlsm", ".csv", ".txt", ".pdf") + IMAGE_EXT}
+                                | {f"*{e.upper()}" for e in (".pdf",) + IMAGE_EXT}))
 
 _PHONE = re.compile(r"(?<!\d)(?:\+?88)?01\d{9}(?!\d)")
 _DATE = re.compile(r"(?<!\d)(\d{1,2})[-/ .]([A-Za-z]{3})[A-Za-z]*[-/ .,]*(\d{4}|\d{2})(?!\d)")
@@ -79,6 +83,7 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
 $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
+$null = [Windows.Globalization.Language, Windows.Globalization, ContentType = WindowsRuntime]
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
 function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }
 $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($args[0])) ([Windows.Storage.StorageFile])
@@ -86,6 +91,8 @@ $stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Wind
 $decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
 $bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if ($engine -eq $null) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('en-US')) }
+if ($engine -eq $null) { Write-Error 'no OCR language'; exit 4 }
 $result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
 $W = [double]$bitmap.PixelWidth; $H = [double]$bitmap.PixelHeight
 foreach ($line in $result.Lines) { foreach ($w in $line.Words) {
@@ -107,13 +114,54 @@ def _parse_box_lines(out: str) -> list[Box]:
     return [b for b in boxes if b.text]
 
 
+def _open_image(path: Path):
+    """Any picture -> a Pillow image.  HEIC / HEIF: pillow-heif when installed, else the Mac's own "sips" converts it.
+    A PDF given as a "photo" is not handled here (read_rows sends it to the PDF reader)."""
+    from PIL import Image
+    try:
+        import pillow_heif                                    # optional: iPhone HEIC photos
+        pillow_heif.register_heif_opener()
+    except Exception:                                         # noqa: BLE001
+        pass
+    try:
+        im = Image.open(path)
+        im.load()
+        return im
+    except Exception:                                         # noqa: BLE001
+        if sys.platform != "darwin":
+            raise
+    fd, tmp = tempfile.mkstemp(suffix=".png")                 # Mac: sips reads HEIC / AVIF / everything Preview opens
+    os.close(fd)
+    r = subprocess.run(["sips", "-s", "format", "png", str(path), "--out", tmp], capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        Path(tmp).unlink(missing_ok=True)
+        raise ValueError(f"ছবিটি খোলা যায়নি ({path.suffix or 'unknown type'}). JPG / PNG করে আবার দিন।")
+    im = Image.open(tmp)
+    im.load()
+    Path(tmp).unlink(missing_ok=True)
+    return im
+
+
 def _prepare(path: Path) -> Path:
     """Upright, grey, large enough: phone photos are often rotated by EXIF and small text reads better bigger."""
     from PIL import Image, ImageOps
-    im = Image.open(path)
-    im = ImageOps.exif_transpose(im).convert("L")
+    im = _open_image(path)
+    try:
+        im.seek(0)                                            # a GIF / multi-page TIFF: the first picture
+    except Exception:                                         # noqa: BLE001
+        pass
+    im = ImageOps.exif_transpose(im)
+    if im.mode in ("RGBA", "LA", "P"):                       # transparent PNG / GIF: on white, not on black
+        im = im.convert("RGBA")
+        bg = Image.new("RGBA", im.size, "white")
+        bg.alpha_composite(im)
+        im = bg
+    im = im.convert("L")
     if max(im.size) < 2200:
         k = 2200 / max(im.size)
+        im = im.resize((int(im.width * k), int(im.height * k)), Image.LANCZOS)
+    elif max(im.size) > 6000:                                 # Windows OCR refuses very large pictures
+        k = 6000 / max(im.size)
         im = im.resize((int(im.width * k), int(im.height * k)), Image.LANCZOS)
     im = ImageOps.autocontrast(im, cutoff=1)
     fd, tmp = tempfile.mkstemp(suffix=".png")
@@ -156,42 +204,78 @@ def _tesseract_boxes(img: Path) -> list[Box]:
     return boxes
 
 
+def _mac_ocr_exe() -> Path | None:
+    from .assets_path import asset
+    exe = Path(asset("bin", "mac_ocr"))
+    if not exe.exists():
+        return None
+    if not os.access(exe, os.X_OK):
+        try:
+            exe.chmod(0o755)
+        except OSError:
+            pass
+    subprocess.run(["xattr", "-d", "com.apple.quarantine", str(exe)], capture_output=True)   # a downloaded app: let it run
+    return exe
+
+
+def _platform_boxes(img: Path, why: list) -> list[Box]:
+    if sys.platform.startswith("win"):
+        with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False, encoding="utf-8") as fh:
+            fh.write(_WIN_OCR_BOXES)
+            script = fh.name
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, str(img.resolve())],
+                               capture_output=True, text=True, timeout=180, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            boxes = _parse_box_lines(r.stdout) if r.returncode == 0 else []
+            if not boxes:
+                why.append(f"Windows OCR: {(r.stderr or '').strip().splitlines()[-1:] or 'no text'}")
+            return boxes
+        except Exception as exc:                              # noqa: BLE001
+            why.append(f"Windows OCR: {exc}")
+            return []
+        finally:
+            Path(script).unlink(missing_ok=True)
+    if sys.platform == "darwin":
+        try:
+            exe = _mac_ocr_exe()
+            if exe is None:
+                why.append("Mac OCR: not found in the app")
+                return []
+            r = subprocess.run([str(exe), "--boxes", str(img.resolve())], capture_output=True, text=True, timeout=180)
+            boxes = _parse_box_lines(r.stdout) if r.returncode == 0 else []
+            if not boxes:
+                why.append(f"Mac OCR: exit {r.returncode}")
+            return boxes
+        except Exception as exc:                              # noqa: BLE001
+            why.append(f"Mac OCR: {exc}")
+    return []
+
+
 def ocr_boxes(path: Path) -> list[Box]:
     """Words of a photo with their positions.  Windows: its own OCR; Mac: Vision (assets/bin/mac_ocr --boxes);
-    otherwise / as a fallback: tesseract when installed."""
-    img = _prepare(Path(path))
+    otherwise / as a fallback: tesseract when installed.  v20: any picture type; when the prepared copy cannot be made or
+    reads nothing, the original file is tried as well (the Mac / Windows readers open HEIC and the rest themselves)."""
+    path = Path(path)
+    why: list[str] = []
+    img = None
     try:
-        if sys.platform.startswith("win"):
-            with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False, encoding="utf-8") as fh:
-                fh.write(_WIN_OCR_BOXES)
-                script = fh.name
-            try:
-                r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, str(img.resolve())],
-                                   capture_output=True, text=True, timeout=180, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                boxes = _parse_box_lines(r.stdout) if r.returncode == 0 else []
-                if boxes:
-                    return boxes
-            finally:
-                Path(script).unlink(missing_ok=True)
-        if sys.platform == "darwin":
-            try:
-                from .assets_path import asset
-                exe = Path(asset("bin", "mac_ocr"))
-                if exe.exists():
-                    if not os.access(exe, os.X_OK):
-                        exe.chmod(0o755)
-                    r = subprocess.run([str(exe), "--boxes", str(img.resolve())], capture_output=True, text=True, timeout=180)
-                    boxes = _parse_box_lines(r.stdout) if r.returncode == 0 else []
-                    if boxes:
-                        return boxes
-            except Exception:                                     # noqa: BLE001
-                pass
-        boxes = _tesseract_boxes(img)
-        if boxes:
-            return boxes
+        img = _prepare(path)
+    except Exception as exc:                                  # noqa: BLE001
+        why.append(f"prepare: {exc}")
+    try:
+        for cand in ([img] if img else []) + [path]:
+            boxes = _platform_boxes(cand, why)
+            if boxes:
+                return boxes
+        if img:
+            boxes = _tesseract_boxes(img)
+            if boxes:
+                return boxes
     finally:
-        img.unlink(missing_ok=True)
-    raise ValueError("ছবি থেকে লেখা পড়া যায়নি। Windows বা Mac-এ চালান, অথবা PDF / Excel দিন।")
+        if img:
+            img.unlink(missing_ok=True)
+    detail = "; ".join(dict.fromkeys(w for w in why if w))[:200]
+    raise ValueError("ছবি থেকে লেখা পড়া যায়নি। ছবিটি পরিষ্কার কি না দেখুন, অথবা PDF / Excel দিন।" + (f" ({detail})" if detail else ""))
 
 
 # ================================================================================================ rows from positions
@@ -361,8 +445,12 @@ def _pdf_rows(path: Path) -> list[ListRow]:
         for pg in rd.pages:
             for im in getattr(pg, "images", []):
                 n += 1
-                p = Path(td) / f"p{n}{Path(im.name).suffix or '.png'}"
-                p.write_bytes(im.data)
+                p = Path(td) / f"p{n}.png"
+                try:
+                    im.image.save(p)                          # v20: decoded by pypdf / Pillow, whatever the PDF stores
+                except Exception:                             # noqa: BLE001
+                    p = Path(td) / f"p{n}{Path(im.name).suffix or '.png'}"
+                    p.write_bytes(im.data)
                 rows += rows_from_boxes(ocr_boxes(p))
     return rows
 
@@ -379,8 +467,14 @@ def read_rows(paths) -> tuple[list[ListRow], list[str]]:
                 got = _pdf_rows(p)
             elif suf in (".xlsx", ".xlsm", ".csv", ".txt"):
                 got = [ListRow(e.raw, [], getattr(e, "name", ""), None) for e in parse_ids_file(p)]
-            else:
-                raise ValueError(f"এই ধরনের ফাইল পড়া যায় না: {suf}")
+            else:                                             # v20: no / unknown extension - look at the file itself
+                head = p.read_bytes()[:16]
+                if head.startswith(b"%PDF"):
+                    got = _pdf_rows(p)
+                elif head.startswith(b"PK"):
+                    got = [ListRow(e.raw, [], getattr(e, "name", ""), None) for e in parse_ids_file(p)]
+                else:
+                    got = rows_from_boxes(ocr_boxes(p))       # any picture Pillow / the Mac / Windows can open
             if not got:
                 problems.append(f"{p.name}: কোনো ফাইল নম্বর পাওয়া যায়নি")
         except ValueError as exc:

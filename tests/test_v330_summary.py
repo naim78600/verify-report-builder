@@ -56,7 +56,7 @@ def test_a_later_loi_trip_of_the_same_submission_that_is_refused_reopens_the_loi
                                 created=D(2026, 10, 28, 10, 0)), "App")], SUB)
     out = fold_complete([pk, ex])
     assert len(out) == 1
-    assert out[0].summary.due.startswith("LOI") and "LOI" in out[0].summary.done
+    assert out[0].summary.due.startswith("LOI") and "LOI" not in out[0].summary.done # v20: a negative item is only Due
 
 
 def test_a_later_clean_loi_trip_settles_an_earlier_loi_problem_of_the_same_submission():
