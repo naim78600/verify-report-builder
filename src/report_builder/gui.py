@@ -288,13 +288,6 @@ class ReportsPage(tk.Frame):
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-    @staticmethod
-    def _short(p: Path, n=34) -> str:
-        s = str(p)
-        return s if len(s) <= n else "…" + s[-(n - 1):]
-
-    def _choose_dir(self):
-        d = filedialog.askdirectory(initialdir=str(self.out_dir), title=L("রিপোর্ট কোথায় সেভ হবে?", "Where should reports be saved?"))
         # ---- 2/4 (v20 compare only) -------------------------------------------------------------------
         cc = Card(colA, f, L("দুটি ট্র্যাকার দিন", "Give the two trackers"), L("১", "1"))
         self.c_cmp = cc
@@ -322,6 +315,14 @@ class ReportsPage(tk.Frame):
         Entry(vrow, f, self.cmp_vtime, width=9, justify="center").pack(side="left", padx=(6, 0), ipady=4)
         tk.Label(b, text=L("Excel দিলে প্রতিটি কলাম মেলানো হয় (সবচেয়ে নির্ভুল)। PDF দিলে শুধু ফাইল নম্বর আর Complete / Incomplete মেলে। System-এর সময়ের পরে ড্যাশবোর্ডে বদলানো ফাইল ‘Changed after the System report’ লেখা থাকে — ভুল নয়।", "With Excel every column is compared (most exact). With a PDF only the file numbers and Complete / Incomplete are compared. A file that changed on the dashboard after the System time says ‘Changed after the System report’ - not an error."),
                  bg=P["card"], fg=P["mute"], font=f.tiny, anchor="w", justify="left", wraplength=380).pack(fill="x", pady=(8, 0))
+
+    @staticmethod
+    def _short(p: Path, n=34) -> str:
+        s = str(p)
+        return s if len(s) <= n else "…" + s[-(n - 1):]
+
+    def _choose_dir(self):
+        d = filedialog.askdirectory(initialdir=str(self.out_dir), title=L("রিপোর্ট কোথায় সেভ হবে?", "Where should reports be saved?"))
         if d:
             self.out_dir = Path(d)
             self.shell.set_out_dir(self.out_dir)
