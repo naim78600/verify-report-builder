@@ -1,6 +1,8 @@
 """Monthly bill outputs (v6): one Excel workbook and one PDF per bill (Card, Loan), in the layout of the invoice the bank knows.
 
-Excel  -  Invoice (live formulas) | Details (every billed row) | Penalty (Apply = Yes / No) | Check
+Excel  -  v20.1: the BANK's workbook = Invoice (live formulas) | Details (the PDF's columns, a charged row yellow) | Penalty (only the
+          charged rows).  Nothing internal is in it: no Check sheet, no trip ids, no notes.
+          The internal workbook "<bill>_Internal_Check.xlsx" (never for the bank) has every column, every late row and the Check.
 PDF    -  page 1 the invoice, then one list per section (SL, Ref. No., Applicants Name, Rec. Date, Sub. Date, TAT, Amount, Category);
           a row that carries a penalty is highlighted, as on the hand-made invoice.
 `read_bill_excel` reads a (hand-edited) workbook back, so the PDF can be made again with the user's penalty choices.
@@ -14,7 +16,6 @@ from pathlib import Path
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
-from openpyxl.worksheet.datavalidation import DataValidation
 
 from . import theme as T
 from .monthly_bill import (ADDRESS, IN_NAME, ORG_TO, OUT_NAME, PAY_TO, PENALTY_MAX, PENALTY_PCT, SECTIONS, VAT_PCT, Bill, Item, MonthBill,
@@ -29,9 +30,11 @@ BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 HILITE = "FFFF00"
 DET_COLS = [("Section Key", 11), ("SL", 5), ("Station", 8), ("Section", 46), ("Ref. No.", 24), ("Applicants Name", 30), ("Rec. Date", 12),
             ("Sub. Date", 12), ("TAT", 6), ("Extra TAT", 9), ("Amount", 9), ("Category", 16), ("Bill Slab", 34), ("Trip ID(s)", 16),
-            ("Trip Status", 14), ("Note", 44)]
-PEN_COLS = [("Item No", 8), ("Ref. No.", 24), ("Applicants Name", 30), ("Station", 8), ("Group", 10), ("Section", 46), ("Rec. Date", 12),
-            ("Sub. Date", 12), ("TAT", 6), ("Extra TAT", 9), ("Amount", 9), ("Penalty %", 10), ("Deduction", 11), ("Apply", 8)]
+            ("Trip Status", 14), ("Note", 44)]                                     # the internal workbook ("All rows")
+BANK_DET = [("SL", 6), ("Station", 9), ("Section", 46), ("Ref. No.", 25), ("Applicants Name", 32), ("Rec. Date", 12), ("Sub. Date", 12),
+            ("TAT", 7), ("Extra TAT", 9), ("Amount", 10), ("Category", 16)]       # the bank's workbook = the PDF's columns
+BANK_PEN = [("SL", 6), ("Station", 9), ("Section", 30), ("Ref. No.", 25), ("Applicants Name", 32), ("Rec. Date", 12), ("Sub. Date", 12),
+            ("TAT", 7), ("Extra TAT", 9), ("Amount", 10), ("Penalty %", 10), ("Deduction", 11)]
 
 
 def _station(area: str) -> str:
@@ -64,56 +67,61 @@ def _cell(ws, r, c, v, bold=False, align="left", size=11, border=True, fill=None
     return x
 
 
+def _xl(t: str) -> str:
+    return str(t).replace('"', '""')
+
+
+def _charged(it: Item) -> bool:
+    return bool(it.pct and it.apply)
+
+
 def _details(wb: Workbook, bill: Bill) -> tuple[dict, list]:
+    """The bank's Details: the PDF's columns; a row with a charged SLA penalty is yellow - nothing else is coloured."""
     ws = wb.create_sheet("Details")
-    for i, (t, w) in enumerate(DET_COLS, 1):
+    for i, (t, w) in enumerate(BANK_DET, 1):
         _cell(ws, 1, i, t, bold=True, align="center", fill="D9E1F2", wrap=True)
         ws.column_dimensions[get_column_letter(i)].width = w
     items = _ordered(bill)
     sl: dict = {}
+    sls = {}
     for n, it in enumerate(items, 2):
         sl[it.section] = sl.get(it.section, 0) + 1
-        vals = [it.section, sl[it.section], it.area, _sec_title(bill, it.section), it.file_no, it.applicant, it.rec, it.sub, it.tat, it.extra_tat,
-                it.amount, it.category, it.slab, it.trip_ids, it.trip_status, it.note]
+        sls[id(it)] = sl[it.section]
+        vals = [sl[it.section], it.area, _sec_title(bill, it.section, detail=True), it.file_no, it.applicant, it.rec, it.sub, it.tat,
+                it.extra_tat or None, it.amount, it.category]
         for c, v in enumerate(vals, 1):
-            x = _cell(ws, n, c, v, align="center" if c in (1, 2, 3, 7, 8, 9, 10, 11) else "left",
-                      fmt="dd/mm/yyyy" if c in (7, 8) else None)
-            if it.pct:
+            x = _cell(ws, n, c, v, align="left" if c in (3, 4, 5, 11) else "center", fmt="dd/mm/yyyy" if c in (6, 7) else None)
+            if _charged(it):
                 x.fill = PatternFill("solid", fgColor=HILITE)
-    ws.freeze_panes = "E2"
-    ws.auto_filter.ref = f"A1:{get_column_letter(len(DET_COLS))}{max(len(items) + 1, 2)}"
-    return {id(it): n for n, it in enumerate(items, 2)}, items
+    ws.freeze_panes = "D2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(BANK_DET))}{max(len(items) + 1, 2)}"
+    return sls, items
 
 
-def _penalty(wb: Workbook, bill: Bill, rowno: dict, items: list) -> int:
+def _penalty(wb: Workbook, bill: Bill, sls: dict, items: list) -> int:
+    """The bank's Penalty sheet: only the packages that are charged for crossing the SLA (the yellow rows of Details)."""
     ws = wb.create_sheet("Penalty")
-    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(PEN_COLS))
-    _cell(ws, 1, 1, "Every row with an Extra TAT.  Extra TAT 1 = 20 %, 2 = 30 %, 3 or more = 50 % of the amount.  Apply starts as Yes for a "
-                    "submitted package / bank statement and as No for the other rows - change Yes / No freely, the Invoice sheet follows at once.",
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(BANK_PEN))
+    _cell(ws, 1, 1, "SLA breach deduction (packages only): Extra TAT 1 day = 20 %, 2 days = 30 %, 3 days or more = 50 % of the amount.",
           size=10, border=False)
-    _cell(ws, 2, len(PEN_COLS) + 1, "Why (starting choice)", bold=True, align="center", fill="D9E1F2", wrap=True)
-    ws.column_dimensions[get_column_letter(len(PEN_COLS) + 1)].width = 60
-    for i, (t, w) in enumerate(PEN_COLS, 1):
+    for i, (t, w) in enumerate(BANK_PEN, 1):
         _cell(ws, 2, i, t, bold=True, align="center", fill="D9E1F2", wrap=True)
         ws.column_dimensions[get_column_letter(i)].width = w
     r = 3
     for it in items:
-        if not it.pct:
+        if not _charged(it):
             continue
-        vals = [rowno[id(it)], it.file_no, it.applicant, it.area, "Package" if it.cls == "Package" else "Single", _sec_title(bill, it.section),
-                it.rec, it.sub, it.tat, it.extra_tat, it.amount, it.pct, None, "Yes" if it.apply else "No"]
+        vals = [sls[id(it)], it.area, _sec_title(bill, it.section), it.file_no, it.applicant, it.rec, it.sub, it.tat, it.extra_tat, it.amount,
+                it.pct, None]
         for c, v in enumerate(vals, 1):
-            _cell(ws, r, c, v, align="left" if c in (2, 3, 6) else "center", fmt="dd/mm/yyyy" if c in (7, 8) else None)
-        _cell(ws, r, len(PEN_COLS) + 1, it.pen_note, align="left", size=9)
-        ws.cell(r, 13).value = f"=K{r}*L{r}/100"
-        ws.cell(r, 14).fill = PatternFill("solid", fgColor="FFF2CC")
+            _cell(ws, r, c, v, align="left" if c in (3, 4, 5) else "center", fmt="dd/mm/yyyy" if c in (6, 7) else None)
+        ws.cell(r, 12).value = f"=J{r}*K{r}/100"
         r += 1
-    last = max(r - 1, 3)
-    dv = DataValidation(type="list", formula1='"Yes,No"', allow_blank=False)
-    ws.add_data_validation(dv)
-    dv.add(f"N3:N{last + 200}")
-    ws.freeze_panes = "C3"
-    return last
+    if r == 3:
+        ws.merge_cells(start_row=3, start_column=1, end_row=3, end_column=len(BANK_PEN))
+        _cell(ws, 3, 1, "No package crossed the SLA this month.", align="center")
+    ws.freeze_panes = "D3"
+    return max(r - 1, 3)
 
 
 def _invoice(wb: Workbook, bill: Bill, pen_last: int) -> None:
@@ -145,7 +153,7 @@ def _invoice(wb: Workbook, bill: Bill, pen_last: int) -> None:
     for key, station, title, _qty, unit, _amt in lines:
         _cell(ws, r, 1, _station(station), align="center", wrap=True)
         _cell(ws, r, 2, title, align="center", wrap=True)
-        _cell(ws, r, 3, f'=COUNTIF(Details!$A:$A,"{key}")', align="center")
+        _cell(ws, r, 3, f'=COUNTIFS(Details!$B:$B,"{station}",Details!$C:$C,"{_xl(_sec_title(bill, key, detail=True))}")', align="center")
         _cell(ws, r, 4, unit, align="center")
         _cell(ws, r, 5, f"=C{r}*D{r}", align="center")
         ws.row_dimensions[r].height = 32
@@ -174,24 +182,23 @@ def _invoice(wb: Workbook, bill: Bill, pen_last: int) -> None:
     pfirst = r
     groups = []
     for station in ("In", "Out"):
-        for grp, title in (("Package", f"{'Card' if bill.file_type == 'Card' else 'Loan'} ({station} Station)"),
-                           ("Single", f"Single Trips / ReCpv ({station} Station)")):
-            for pct in sorted(set(PENALTY_PCT.values()) | {PENALTY_MAX}):
-                if any(i.area == station and ("Package" if i.cls == "Package" else "Single") == grp and i.pct == pct for i in bill.items):
-                    groups.append((station, grp, title, pct))
+        title = f"{'Card' if bill.file_type == 'Card' else 'Loan'} ({station} Station)"
+        for pct in sorted(set(PENALTY_PCT.values()) | {PENALTY_MAX}):
+            if any(i.area == station and i.pct == pct and i.apply for i in bill.items):
+                groups.append((station, title, pct))
     rng = lambda col: f"Penalty!${col}$3:${col}${pen_last}"            # noqa: E731
-    for station, grp, title, pct in groups:
-        cond = f'{rng("D")},"{station}",{rng("E")},"{grp}",{rng("L")},{pct},{rng("N")},"Yes"'
+    for station, title, pct in groups:
+        cond = f'{rng("B")},"{station}",{rng("K")},{pct}'
         _cell(ws, r, 1, _station(station), align="center", wrap=True)
         _cell(ws, r, 2, title, align="center")
         _cell(ws, r, 3, f"=COUNTIFS({cond})", align="center")
         _cell(ws, r, 4, f"{pct}%", align="center")
-        _cell(ws, r, 5, f"=SUMIFS({rng('M')},{cond})", align="center")
+        _cell(ws, r, 5, f"=SUMIFS({rng('L')},{cond})", align="center")
         ws.row_dimensions[r].height = 30
         r += 1
     if not groups:
         ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=5)
-        _cell(ws, r, 1, "No row with an Extra TAT this month.", align="center")
+        _cell(ws, r, 1, "No package crossed the SLA this month.", align="center")
         for c in range(2, 6):
             ws.cell(r, c).border = BOX
         r += 1
@@ -211,8 +218,7 @@ def _invoice(wb: Workbook, bill: Bill, pen_last: int) -> None:
     vat = total(f"* Digital Platform Based CPV (IT Enabled)          VAT({VAT_PCT}%)*", f"=ROUND(E{aft}*{VAT_PCT}/100,2)", bold=False)
     total("Grand-Total", f"=E{aft}+E{vat}")
     r += 1
-    _cell(ws, r, 1, "In words: printed on the PDF (it is made from this workbook, with the penalty choices of the Penalty sheet).",
-          size=9, border=False)
+    _cell(ws, r, 1, f"In words: {in_words(bill.grand_total)}", size=10, border=False)
     r += 1
     for n, line in enumerate(PAY_TO):
         ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=5)
@@ -263,13 +269,12 @@ def _check(wb: Workbook, mb: MonthBill, bill: Bill) -> None:
 
 
 def write_bill_excel(mb: MonthBill, bill: Bill, path: Path) -> Path:
+    """The workbook for the BANK: Invoice | Details | Penalty."""
     wb = Workbook()
-    rowno, items = None, None
     ws0 = wb.active
-    rowno, items = _details(wb, bill)
-    pen_last = _penalty(wb, bill, rowno, items)
+    sls, items = _details(wb, bill)
+    pen_last = _penalty(wb, bill, sls, items)
     _invoice(wb, bill, pen_last)
-    _check(wb, mb, bill)
     wb._sheets = [ws0] + [s for s in wb._sheets if s is not ws0]
     wb.active = 0
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -279,11 +284,63 @@ def write_bill_excel(mb: MonthBill, bill: Bill, path: Path) -> Path:
     return path
 
 
+def _all_rows(wb: Workbook, bill: Bill) -> None:
+    ws = wb.create_sheet("All rows")
+    for i, (t, w) in enumerate(DET_COLS, 1):
+        _cell(ws, 1, i, t, bold=True, align="center", fill="D9E1F2", wrap=True)
+        ws.column_dimensions[get_column_letter(i)].width = w
+    sl: dict = {}
+    for n, it in enumerate(_ordered(bill), 2):
+        sl[it.section] = sl.get(it.section, 0) + 1
+        vals = [it.section, sl[it.section], it.area, _sec_title(bill, it.section), it.file_no, it.applicant, it.rec, it.sub, it.tat,
+                it.extra_tat, it.amount, it.category, it.slab, it.trip_ids, it.trip_status, it.note]
+        for c, v in enumerate(vals, 1):
+            x = _cell(ws, n, c, v, align="center" if c in (1, 2, 3, 7, 8, 9, 10, 11) else "left", fmt="dd/mm/yyyy" if c in (7, 8) else None)
+            if _charged(it):
+                x.fill = PatternFill("solid", fgColor=HILITE)
+    ws.freeze_panes = "E2"
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(DET_COLS))}{max(len(bill.items) + 1, 2)}"
+
+
+def _late_rows(wb: Workbook, bill: Bill) -> None:
+    ws = wb.create_sheet("Late rows")
+    heads = [("Ref. No.", 25), ("Station", 8), ("Section", 40), ("Group", 10), ("Rec. Date", 12), ("Sub. Date", 12), ("TAT", 6),
+             ("Extra TAT", 9), ("Amount", 9), ("Charged", 9), ("Why", 60)]
+    for i, (t, w) in enumerate(heads, 1):
+        _cell(ws, 1, i, t, bold=True, align="center", fill="D9E1F2", wrap=True)
+        ws.column_dimensions[get_column_letter(i)].width = w
+    r = 2
+    for it in _ordered(bill):
+        if not it.extra_tat:
+            continue
+        pkg = it.cls == "Package"
+        why = it.pen_note if pkg else "not a package - no SLA deduction (single trip / extra document / Re-CPV / BS)"
+        vals = [it.file_no, it.area, _sec_title(bill, it.section), "Package" if pkg else "Single", it.rec, it.sub, it.tat, it.extra_tat,
+                it.amount, "Yes" if _charged(it) else "No", why]
+        for c, v in enumerate(vals, 1):
+            _cell(ws, r, c, v, align="left" if c in (1, 3, 11) else "center", fmt="dd/mm/yyyy" if c in (5, 6) else None)
+        r += 1
+
+
+def write_internal_check(mb: MonthBill, bill: Bill, path: Path) -> Path:
+    """NOT for the bank: every column of every row, every late row (charged or not, with why) and the Check of the month."""
+    wb = Workbook()
+    ws0 = wb.active
+    _all_rows(wb, bill)
+    _late_rows(wb, bill)
+    _check(wb, mb, bill)
+    wb.remove(ws0)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path
+
+
 def read_bill_excel(path: Path) -> Bill:
     """A (hand-edited) bill workbook -> Bill, with the Apply = Yes / No choices of the Penalty sheet."""
     import re
     wb = load_workbook(path, data_only=False)
     inv, det, pen = wb["Invoice"], wb["Details"], wb["Penalty"]
+    bank = str(det.cell(1, 1).value or "").strip() == "SL"                  # v20.1 bank workbook (no Section Key column)
     title = str(inv["A1"].value or "")
     m = re.match(r"Verification Bill For (\w+) (\d{4}) - (Card|Loan)", title)
     if not m:
@@ -299,6 +356,8 @@ def read_bill_excel(path: Path) -> Bill:
     def d_(v):
         return v.date() if isinstance(v, datetime) else v
 
+    if bank:
+        return _read_bank(bill, det, pen)
     by_row: dict = {}
     for r in range(2, det.max_row + 1):
         v = [det.cell(r, c).value for c in range(1, len(DET_COLS) + 1)]
@@ -317,6 +376,40 @@ def read_bill_excel(path: Path) -> Bill:
             continue
         it.pct = int(pen.cell(r, 12).value or 0)
         it.apply = str(pen.cell(r, 14).value or "Yes").strip().lower() != "no"
+    return bill
+
+
+def _read_bank(bill: Bill, det, pen) -> Bill:
+    """The bank workbook: the section from Station + Section; a row on the Penalty sheet is charged (delete a row there = waive it)."""
+    def d_(v):
+        return v.date() if isinstance(v, datetime) else v
+
+    key_of = {(st, det_title): k for k, st, _t, det_title in SECTIONS[bill.file_type]}
+    title_of = {(st, t): k for k, st, t, _d in SECTIONS[bill.file_type]}
+    by_key: dict = {}
+    for r in range(2, det.max_row + 1):
+        v = [det.cell(r, c).value for c in range(1, len(BANK_DET) + 1)]
+        if not v[3]:
+            continue
+        station = str(v[1] or "In").strip()
+        key = key_of.get((station, str(v[2] or "").strip()))
+        if key is None:
+            raise ValueError(f"Details row {r}: unknown section '{v[2]}' for {station}.")
+        it = Item(file_type=bill.file_type, section=key, area=station, file_no=str(v[3]), applicant=str(v[4] or ""), rec=d_(v[5]),
+                  sub=d_(v[6]), tat=v[7], extra_tat=int(v[8] or 0), amount=int(v[9] or 0), category=str(v[10] or ""))
+        it.cls = "Package" if key.endswith("pkg") else ("house" if key == "in_single" else key.split("_")[1])
+        it.pct, it.apply = 0, False
+        bill.items.append(it)
+        by_key[(station, key, int(v[0] or 0))] = it
+    for r in range(3, pen.max_row + 1):
+        v = [pen.cell(r, c).value for c in range(1, len(BANK_PEN) + 1)]
+        if not isinstance(v[0], (int, float)):
+            continue
+        station = str(v[1] or "").strip()
+        key = title_of.get((station, str(v[2] or "").strip()))
+        it = by_key.get((station, key, int(v[0])))
+        if it is not None:
+            it.pct, it.apply = int(v[10] or 0), True
     return bill
 
 
@@ -462,6 +555,7 @@ def write_month_bill(mb: MonthBill, out_dir: Path, excel: bool = True, pdf: bool
         bill = mb.bills[ft]
         if excel:
             paths.append(write_bill_excel(mb, bill, out_dir / f"{file_stem(bill)}.xlsx"))
+            paths.append(write_internal_check(mb, bill, out_dir / f"{file_stem(bill)}_Internal_Check.xlsx"))
         if pdf:
             paths.append(write_bill_pdf(bill, out_dir / f"{file_stem(bill)}.pdf"))
         if mushak:                                    # V15: the Mushak-6.3 of the same bill

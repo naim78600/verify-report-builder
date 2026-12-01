@@ -151,42 +151,50 @@ def test_bill_totals_and_penalty_choices(october, tmp_path):
     _d, mb = october
     loan = mb.bills["Loan"]
     assert loan.subtotal == 600 + 700 + 4 * 140
-    # the starting choice follows the manual bill: a late row is charged only when it is a SUBMITTED package / bank statement;
-    # the pending package (F3) and the late extra-document / Re-CPV rows are listed with Apply = No
+    # v20.1: the SLA deduction is for a package only; the pending package (F3) is not charged; late singles / Re-CPV carry none
     late = [i for i in loan.items if i.pct]
-    assert sorted((i.kind, i.pct, i.apply) for i in late) == [("Package", 50, False), ("ReCpv", 50, False), ("Single", 20, False),
-                                                              ("Single", 20, False)]
+    assert sorted((i.kind, i.pct, i.apply) for i in late) == [("Package", 50, False)]
+    assert sum(1 for i in loan.items if i.extra_tat and i.cls != "Package") == 3
     assert "not yet submitted" in next(i for i in late if i.kind == "Package").pen_note
     assert loan.deduction == 0 and loan.grand_total == round(loan.subtotal * 1.05, 2)
     f1 = next(i for i in loan.items if i.file_no.endswith("0001") and i.kind == "Package")
     f1.extra_tat, f1.pct, f1.apply = 2, 30, True                      # a submitted package that is 2 days late IS charged
     assert loan.deduction == 210 and loan.grand_total == round((loan.subtotal - 210) * 1.05, 2)
-    f1.extra_tat, f1.pct = 0, 0
+    paths = write_month_bill(mb, tmp_path)
+    f1.extra_tat, f1.pct, f1.apply = 2, 30, True                      # keep one charged package for the workbook checks below
     paths = write_month_bill(mb, tmp_path)
     assert sorted(p.name for p in paths) == ["Prime_Bank_PLC_Card_Invoice_October_2026.pdf", "Prime_Bank_PLC_Card_Invoice_October_2026.xlsx",
+                                             "Prime_Bank_PLC_Card_Invoice_October_2026_Internal_Check.xlsx",
                                              "Prime_Bank_PLC_Card_Mushak6.3_October_2026.pdf",
                                              "Prime_Bank_PLC_Loan_Invoice_October_2026.pdf", "Prime_Bank_PLC_Loan_Invoice_October_2026.xlsx",
-                                             "Prime_Bank_PLC_Loan_Mushak6.3_October_2026.pdf"]          # V15: + the Mushak-6.3 of each bill
+                                             "Prime_Bank_PLC_Loan_Invoice_October_2026_Internal_Check.xlsx",
+                                             "Prime_Bank_PLC_Loan_Mushak6.3_October_2026.pdf"]          # V15: + Mushak-6.3; v20.1: + internal check
     assert all(p.stat().st_size > 3000 for p in paths)
     xlsx = tmp_path / "Prime_Bank_PLC_Loan_Invoice_October_2026.xlsx"
     wb = load_workbook(xlsx)
-    assert wb.sheetnames == ["Invoice", "Details", "Penalty", "Check"]
+    assert wb.sheetnames == ["Invoice", "Details", "Penalty"]                      # v20.1: nothing internal goes to the bank
+    det = wb["Details"]
+    assert [c.value for c in det[1]] == ["SL", "Station", "Section", "Ref. No.", "Applicants Name", "Rec. Date", "Sub. Date", "TAT",
+                                         "Extra TAT", "Amount", "Category"]
+    yellow = {r for r in range(2, det.max_row + 1) if det.cell(r, 1).fill.fgColor.rgb.endswith("FFFF00")}
+    assert len(yellow) == 1 and det.cell(min(yellow), 4).value == f1.file_no                  # only the charged package is yellow
     inv = wb["Invoice"]
     assert inv["A1"].value == "Verification Bill For October 2026 - Loan" and "CPVBill-October/2026/10" in inv["A2"].value
-    assert inv["C8"].value == '=COUNTIF(Details!$A:$A,"in_pkg")' and inv["E8"].value == "=C8*D8" and inv["D8"].value == 600
+    assert inv["C8"].value == '=COUNTIFS(Details!$B:$B,"In",Details!$C:$C,"Personal Loan")' and inv["E8"].value == "=C8*D8"
+    assert inv["D8"].value == 600
     back = read_bill_excel(xlsx)                                                                       # the workbook reads back exactly
     assert (len(back.items), back.subtotal, back.deduction, back.grand_total) == (len(loan.items), loan.subtotal, loan.deduction, loan.grand_total)
-    # the user waives one penalty on the Penalty sheet -> the PDF made from the workbook follows
+    # the user waives the penalty by deleting its row on the Penalty sheet -> the PDF made from the workbook follows
     pen = wb["Penalty"]
-    assert pen.cell(2, 15).value == "Why (starting choice)" and all(pen.cell(r, 15).value for r in range(3, 6))
-    first = next(r for r in range(3, pen.max_row + 1) if pen.cell(r, 14).value == "No")
-    charged = pen.cell(first, 11).value * pen.cell(first, 12).value / 100
-    pen.cell(first, 14).value = "Yes"                                 # the user decides to charge a listed row
+    assert pen.cell(3, 4).value == f1.file_no and pen.cell(3, 11).value == 30 and pen.max_row == 3
+    pen.delete_rows(3)
     wb.save(xlsx)
     after = read_bill_excel(xlsx)
-    assert after.deduction == loan.deduction + charged and after.grand_total < loan.grand_total
+    assert after.deduction == 0 and after.grand_total == round(loan.subtotal * 1.05, 2)
     assert pdf_from_excel(xlsx).stat().st_size > 3000
-    check = [[c.value for c in row] for row in wb["Check"].iter_rows(max_row=14)]
+    internal = load_workbook(tmp_path / "Prime_Bank_PLC_Loan_Invoice_October_2026_Internal_Check.xlsx")
+    assert internal.sheetnames == ["All rows", "Late rows", "Check"]
+    check = [[c.value for c in row] for row in internal["Check"].iter_rows(max_row=14)]
     assert any(r[0] == "Result" and str(r[1]).startswith("OK") for r in check)
 
 
@@ -305,6 +313,7 @@ def test_a_pin_on_the_city_edge_is_out_when_the_map_address_names_an_outside_pla
     road = dict(tongi, exact_address="Shop, Hathazari Road, Chattogram Sadar, Chattogram", lat=22.4297, lon=91.8185,
                 end_lat=22.4297, end_lon=91.8185, area="Oxygen", address="")
     assert geo.trip_area(road)[0] == "In"
-    # a sure city pin is never moved by the address text tail
-    gulshan = {"lat": 23.7925, "lon": 90.4078, "exact_address": "House 1, Road 2, Gulshan 2, Gazipur"}
-    assert geo.trip_area(gulshan)[0] == "In"
+    # v20.1: the map address of the pin names the area exactly, so it decides (the outline is only a fallback)
+    gulshan = {"lat": 23.7925, "lon": 90.4078, "exact_address": "House 1, Road 2, Gulshan 2, Gulshan, Dhaka"}
+    assert geo.trip_area(gulshan) == ("In", True, "address pin - map address")
+    assert geo.trip_area(dict(gulshan, exact_address="Shop 4, Tongi Bazar, Tongi Paurashava, Gazipur Sadar"))[0] == "Out"

@@ -234,7 +234,7 @@ class ReportsPage(tk.Frame):
         self.bill_year = tk.StringVar(value=str(prev.year))
         ttk.Combobox(mrow, textvariable=self.bill_year, values=[str(y) for y in range(today.year - 2, today.year + 1)], state="readonly",
                      width=6, font=f.body).pack(side="left", padx=6)
-        tk.Label(b, text=L("ওই মাসের ১ তারিখ থেকে শেষ তারিখ পর্যন্ত ড্যাশবোর্ডে যা তৈরি (create) হয়েছে—নতুন ফাইল, Re-CPV, extra ট্রিপ—সবকিছুর বিল। Submit হয়েছে কি না দেখা হয় না। Card ও Loan-এর আলাদা Excel + PDF তৈরি হয়; প্রতিটি Excel-এ ‘Penalty’ শিটে Apply = No করলে সেই জরিমানা বাদ যায়, আর ‘Check’ শিটে কোন সারি কেন বাদ পড়েছে তা লেখা থাকে।", "Everything created on the dashboard from the 1st to the last day of that month - new files, Re-CPV, extra trips - is billed. Submission does not matter. Card and Loan get their own Excel + PDF; in each Excel, Apply = No on the ‘Penalty’ sheet drops that penalty, and the ‘Check’ sheet says why a row was left out."),
+        tk.Label(b, text=L("ওই মাসের ১ তারিখ থেকে শেষ তারিখ পর্যন্ত ড্যাশবোর্ডে যা তৈরি (create) হয়েছে—নতুন ফাইল, Re-CPV, extra ট্রিপ—সবকিছুর বিল। Submit হয়েছে কি না দেখা হয় না। Card ও Loan-এর আলাদা Excel + PDF তৈরি হয়; ব্যাংকের Excel-এ শুধু Invoice, Details ও Penalty থাকে — SLA পার হওয়া প্যাকেজ হলুদ (জরিমানা শুধু প্যাকেজে); Penalty শিট থেকে সারি মুছলে সেই জরিমানা বাদ যায়। আলাদা ‘_Internal_Check.xlsx’ (ব্যাংকে পাঠাবেন না) — সব কলাম, দেরির সারি আর Check।", "Everything created on the dashboard from the 1st to the last day of that month - new files, Re-CPV, extra trips - is billed. Submission does not matter. Card and Loan get their own Excel + PDF; the bank's Excel has only Invoice, Details and Penalty - a package that crossed the SLA is yellow (the deduction is for packages only); delete a row on the Penalty sheet to drop that penalty. A separate ‘_Internal_Check.xlsx’ (not for the bank) has every column, the late rows and the Check."),
                  bg=P["card"], fg=P["mute"], font=f.tiny, anchor="w", justify="left", wraplength=380).pack(fill="x", pady=(8, 4))
         Button(b, L("📄  সম্পাদিত বিল Excel থেকে PDF বানান", "📄  Make the PDF from an edited bill Excel"), self._bill_pdf_from_excel, kind="secondary", font=f.small, padx=10, pady=6).pack(anchor="w")
 
@@ -535,7 +535,7 @@ class ReportsPage(tk.Frame):
         except Exception as exc:                      # noqa: BLE001
             messagebox.showerror(L("সমস্যা হয়েছে", "Something went wrong"), L(f"এই Excel থেকে PDF বানানো যায়নি।\n{exc}", f"Could not make a PDF from this Excel.\n{exc}"))
             return
-        self.status.set(L(f"PDF তৈরি হয়েছে: {out.name}  (Penalty শিটের Apply = Yes / No অনুযায়ী)", f"PDF made: {out.name}  (by Apply = Yes / No of the Penalty sheet)"))
+        self.status.set(L(f"PDF তৈরি হয়েছে: {out.name}  (Penalty শিটের সারি অনুযায়ী)", f"PDF made: {out.name}  (by the rows of the Penalty sheet)"))
         self._show_results([out], False)
 
     def _work_history(self, cfg: HistoryConfig):
@@ -790,7 +790,7 @@ class ReportsPage(tk.Frame):
                     self.bar.set(1)
                     self.stepper.set(len(STAGES))
                     card, loan = mb.bills["Card"], mb.bills["Loan"]
-                    txt = (L(f"সম্পন্ন!  {month_name(mb.month)} {mb.year} এর বিল  —  Card {len(card.items)} সারি · {card.grand_total:,.2f} টাকা   |   Loan {len(loan.items)} সারি · {loan.grand_total:,.2f} টাকা (জরিমানা সব Apply ধরে, VAT সহ)", f"Done!  Bill of {month_name(mb.month)} {mb.year}  —  Card {len(card.items)} rows · Tk {card.grand_total:,.2f}   |   Loan {len(loan.items)} rows · Tk {loan.grand_total:,.2f} (every penalty applied, with VAT)"))
+                    txt = (L(f"সম্পন্ন!  {month_name(mb.month)} {mb.year} এর বিল  —  Card {len(card.items)} সারি · {card.grand_total:,.2f} টাকা   |   Loan {len(loan.items)} সারি · {loan.grand_total:,.2f} টাকা (প্যাকেজের SLA জরিমানা বাদে, VAT সহ)", f"Done!  Bill of {month_name(mb.month)} {mb.year}  —  Card {len(card.items)} rows · Tk {card.grand_total:,.2f}   |   Loan {len(loan.items)} rows · Tk {loan.grand_total:,.2f} (package SLA penalties deducted, with VAT)"))
                     if mb.excluded:
                         txt += L(f"\nবিলের বাইরে {len(mb.excluded)} টি সারি (কারণসহ ‘Check’ শিটে)।", f"\n{len(mb.excluded)} rows outside the bill (with the reason on the ‘Check’ sheet).")
                     if mb.review:
