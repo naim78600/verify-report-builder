@@ -51,7 +51,7 @@ def test_month_bill_writes_mushak_and_edited_excel_remakes_it(tmp_path):
     paths = write_month_bill(mb, tmp_path)
     names = sorted(p.name for p in paths)
     assert "Prime_Bank_PLC_Card_Mushak6.3_November_2026.pdf" in names and "Prime_Bank_PLC_Loan_Mushak6.3_November_2026.pdf" in names
-    assert len(names) == 8                                          # v20.1: + 2 internal check workbooks
+    assert len(names) == 6
     m = tmp_path / "Prime_Bank_PLC_Card_Mushak6.3_November_2026.pdf"
     m.unlink()
     pdf_from_excel(tmp_path / "Prime_Bank_PLC_Card_Invoice_November_2026.xlsx")

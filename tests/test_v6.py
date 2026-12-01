@@ -164,11 +164,9 @@ def test_bill_totals_and_penalty_choices(october, tmp_path):
     f1.extra_tat, f1.pct, f1.apply = 2, 30, True                      # keep one charged package for the workbook checks below
     paths = write_month_bill(mb, tmp_path)
     assert sorted(p.name for p in paths) == ["Prime_Bank_PLC_Card_Invoice_October_2026.pdf", "Prime_Bank_PLC_Card_Invoice_October_2026.xlsx",
-                                             "Prime_Bank_PLC_Card_Invoice_October_2026_Internal_Check.xlsx",
                                              "Prime_Bank_PLC_Card_Mushak6.3_October_2026.pdf",
                                              "Prime_Bank_PLC_Loan_Invoice_October_2026.pdf", "Prime_Bank_PLC_Loan_Invoice_October_2026.xlsx",
-                                             "Prime_Bank_PLC_Loan_Invoice_October_2026_Internal_Check.xlsx",
-                                             "Prime_Bank_PLC_Loan_Mushak6.3_October_2026.pdf"]          # V15: + Mushak-6.3; v20.1: + internal check
+                                             "Prime_Bank_PLC_Loan_Mushak6.3_October_2026.pdf"]          # V15: + Mushak-6.3
     assert all(p.stat().st_size > 3000 for p in paths)
     xlsx = tmp_path / "Prime_Bank_PLC_Loan_Invoice_October_2026.xlsx"
     wb = load_workbook(xlsx)
@@ -192,10 +190,7 @@ def test_bill_totals_and_penalty_choices(october, tmp_path):
     after = read_bill_excel(xlsx)
     assert after.deduction == 0 and after.grand_total == round(loan.subtotal * 1.05, 2)
     assert pdf_from_excel(xlsx).stat().st_size > 3000
-    internal = load_workbook(tmp_path / "Prime_Bank_PLC_Loan_Invoice_October_2026_Internal_Check.xlsx")
-    assert internal.sheetnames == ["All rows", "Late rows", "Check"]
-    check = [[c.value for c in row] for row in internal["Check"].iter_rows(max_row=14)]
-    assert any(r[0] == "Result" and str(r[1]).startswith("OK") for r in check)
+    assert not list(tmp_path.glob("*Internal*"))                     # v20.1: no internal file (Naim)
 
 
 # ------------------------------------------------------------------------------ Done / Due (v6 training against the manual tracker)
@@ -317,3 +312,16 @@ def test_a_pin_on_the_city_edge_is_out_when_the_map_address_names_an_outside_pla
     gulshan = {"lat": 23.7925, "lon": 90.4078, "exact_address": "House 1, Road 2, Gulshan 2, Gulshan, Dhaka"}
     assert geo.trip_area(gulshan) == ("In", True, "address pin - map address")
     assert geo.trip_area(dict(gulshan, exact_address="Shop 4, Tongi Bazar, Tongi Paurashava, Gazipur Sadar"))[0] == "Out"
+
+
+def test_v201_in_out_rules():
+    """Naim 01-12-2026: a package with trips in both cities is Out (the bank statement trip does not count); Hathazari is Out."""
+    from report_builder.billing import row_area
+    trip = lambda code, ex, addr="", lat=22.36, lon=91.83: (None, {"type_code": code, "exact_address": ex, "address": addr,  # noqa: E731
+                                                                     "lat": lat, "lon": lon})
+    ctg_h, ctg_o = trip("HOUSE", "North Agrabad, Agrabad, Chattogram"), trip("OFFICE", "Tai Wah Restaurant, Dampara, Chattogram")
+    bs_dhaka = trip("BANK", "Momo Adda, Gulshan 2, Gulshan, Dhaka", lat=23.79, lon=90.41)
+    assert row_area([ctg_h, ctg_o, bs_dhaka])[0] == "In"                                   # CTG package, BS at Gulshan: still In
+    assert row_area([ctg_h, trip("OFFICE", "Gulshan 2, Gulshan, Dhaka", lat=23.79, lon=90.41)])[0] == "Out"   # both cities
+    hat = trip("OFFICE", "Kaderer Store, Hathazari Road, Aturar Dipo, Chattogram", "Aturar Depo, Tahera bad, Hathazari, Chattogram")
+    assert row_area([ctg_h, hat]) == ("Out", True, "Hathazari is counted as Out")          # PL-20261126091036954

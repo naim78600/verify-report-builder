@@ -195,8 +195,30 @@ def map_address_area(exact_address: str) -> str | None:
     return "Out"                     # any other city / upazila / district (Savar, Keraniganj, Gazipur, Jaldhaka, Noakhali ...)
 
 
+_DHAKA_CITY = {"dhaka", "dhaka city", "dhaka north", "dhaka south"}
+
+
+def trip_city(trip: dict) -> str:
+    """Which In-city a trip is in: "Dhaka" / "Chattogram" ("" when it is Out or not known)."""
+    raw = [p for p in (trip.get("exact_address") or "").split(",") if _norm(p)]
+    if raw and map_address_area(trip.get("exact_address", "")) == "In":
+        return "Dhaka" if _norm(raw[-1]) in _DHAKA_CITY else "Chattogram"
+    lat, lon = trip.get("lat"), trip.get("lon")
+    if not valid_coord(lat, lon):
+        lat, lon = trip.get("end_lat"), trip.get("end_lon")
+    if valid_coord(lat, lon):
+        area, _sure, city = classify_point(float(lat), float(lon))
+        return city if area == "In" else ""
+    return ""
+
+
 def trip_area(trip: dict) -> tuple[str, bool, str]:
     """Decide In/Out for one trip -> (area, sure, why).  why is plain English (it never goes on the bank's bill)."""
+    # Naim 01-12-2026: Hathazari is Out - a few of its places fall inside the city, most do not - whether the map address or the
+    # bank's address names it
+    # (the road named "Hathazari Road" runs through the city and is not the place)
+    if re.search(r"\bhathazari\b(?! (road|rd)\b)", _norm(trip.get("exact_address", "")) + " | " + _norm(trip.get("address", ""))):
+        return "Out", True, "Hathazari is counted as Out"
     lat, lon = trip.get("lat"), trip.get("lon")
     has_pin = valid_coord(lat, lon)
     if has_pin:

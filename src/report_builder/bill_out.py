@@ -1,8 +1,7 @@
 """Monthly bill outputs (v6): one Excel workbook and one PDF per bill (Card, Loan), in the layout of the invoice the bank knows.
 
 Excel  -  v20.1: the BANK's workbook = Invoice (live formulas) | Details (the PDF's columns, a charged row yellow) | Penalty (only the
-          charged rows).  Nothing internal is in it: no Check sheet, no trip ids, no notes.
-          The internal workbook "<bill>_Internal_Check.xlsx" (never for the bank) has every column, every late row and the Check.
+          charged rows).  Nothing internal is in it: no Check sheet, no trip ids, no notes (Naim: no internal file either).
 PDF    -  page 1 the invoice, then one list per section (SL, Ref. No., Applicants Name, Rec. Date, Sub. Date, TAT, Amount, Category);
           a row that carries a penalty is highlighted, as on the hand-made invoice.
 `read_bill_excel` reads a (hand-edited) workbook back, so the PDF can be made again with the user's penalty choices.
@@ -30,7 +29,7 @@ BOX = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
 HILITE = "FFFF00"
 DET_COLS = [("Section Key", 11), ("SL", 5), ("Station", 8), ("Section", 46), ("Ref. No.", 24), ("Applicants Name", 30), ("Rec. Date", 12),
             ("Sub. Date", 12), ("TAT", 6), ("Extra TAT", 9), ("Amount", 9), ("Category", 16), ("Bill Slab", 34), ("Trip ID(s)", 16),
-            ("Trip Status", 14), ("Note", 44)]                                     # the internal workbook ("All rows")
+            ("Trip Status", 14), ("Note", 44)]                                     # workbooks made before v20.1 (still read)
 BANK_DET = [("SL", 6), ("Station", 9), ("Section", 46), ("Ref. No.", 25), ("Applicants Name", 32), ("Rec. Date", 12), ("Sub. Date", 12),
             ("TAT", 7), ("Extra TAT", 9), ("Amount", 10), ("Category", 16)]       # the bank's workbook = the PDF's columns
 BANK_PEN = [("SL", 6), ("Station", 9), ("Section", 30), ("Ref. No.", 25), ("Applicants Name", 32), ("Rec. Date", 12), ("Sub. Date", 12),
@@ -229,45 +228,6 @@ def _invoice(wb: Workbook, bill: Bill, pen_last: int) -> None:
     ws.sheet_properties.pageSetUpPr.fitToPage = True
 
 
-def _check(wb: Workbook, mb: MonthBill, bill: Bill) -> None:
-    ws = wb.create_sheet("Check")
-    for col, w in zip("ABC", (30, 58, 80)):
-        ws.column_dimensions[col].width = w
-    _cell(ws, 1, 1, f"Check - {month_name(mb.month)} {mb.year} (both bills together)", bold=True, size=12, border=False)
-    st = mb.stats
-    r = 3
-    rows = [("Bill rows created in the month (dashboard)", st.get("rows_in_month")),
-            ("On the Card bill", len(mb.bills["Card"].items)), ("On the Loan bill", len(mb.bills["Loan"].items)),
-            ("Left out (listed below, with the reason)", st.get("excluded")),
-            ("Card + Loan + left out", f"=B{r + 1}+B{r + 2}+B{r + 3}"),
-            ("Files that have a row in the month", st.get("files_in_month")),
-            ("New files created in the month on the dashboard", st.get("dashboard_files_created")),
-            ("Trips created in the month on the dashboard", st.get("dashboard_trips_created")),
-            ("Trips inside the rows of the month", st.get("trips_in_month"))]
-    for label, v in rows:
-        _cell(ws, r, 1, label)
-        _cell(ws, r, 2, v, align="center")
-        r += 1
-    _cell(ws, r, 1, "Result", bold=True)
-    ok = st.get("rows_in_month") == st.get("billed", 0) + st.get("excluded", 0)
-    _cell(ws, r, 2, "OK - every row of the month is on a bill or on the left-out list" if ok else "CHECK - the numbers do not add up",
-          bold=True, fill="C6EFCE" if ok else "FFC7CE")
-    r += 2
-    for title, data, heads in (("Left out of the bill", mb.excluded, ("File No", "Row", "Reason")),
-                               ("Billed - please have a look", mb.review, ("File No", "Row", "Note"))):
-        _cell(ws, r, 1, f"{title} ({len(data)})", bold=True, size=12, border=False)
-        r += 1
-        for c, h in enumerate(heads, 1):
-            _cell(ws, r, c, h, bold=True, fill="D9E1F2")
-        r += 1
-        for fno, what, why in data:
-            _cell(ws, r, 1, fno)
-            _cell(ws, r, 2, what, wrap=True)
-            _cell(ws, r, 3, why, wrap=True)
-            r += 1
-        r += 1
-
-
 def write_bill_excel(mb: MonthBill, bill: Bill, path: Path) -> Path:
     """The workbook for the BANK: Invoice | Details | Penalty."""
     wb = Workbook()
@@ -280,57 +240,6 @@ def write_bill_excel(mb: MonthBill, bill: Bill, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     from .pagesetup import a4
     a4(wb, portrait=("Invoice",))            # the invoice stays a portrait A4 letter; the lists are landscape
-    wb.save(path)
-    return path
-
-
-def _all_rows(wb: Workbook, bill: Bill) -> None:
-    ws = wb.create_sheet("All rows")
-    for i, (t, w) in enumerate(DET_COLS, 1):
-        _cell(ws, 1, i, t, bold=True, align="center", fill="D9E1F2", wrap=True)
-        ws.column_dimensions[get_column_letter(i)].width = w
-    sl: dict = {}
-    for n, it in enumerate(_ordered(bill), 2):
-        sl[it.section] = sl.get(it.section, 0) + 1
-        vals = [it.section, sl[it.section], it.area, _sec_title(bill, it.section), it.file_no, it.applicant, it.rec, it.sub, it.tat,
-                it.extra_tat, it.amount, it.category, it.slab, it.trip_ids, it.trip_status, it.note]
-        for c, v in enumerate(vals, 1):
-            x = _cell(ws, n, c, v, align="center" if c in (1, 2, 3, 7, 8, 9, 10, 11) else "left", fmt="dd/mm/yyyy" if c in (7, 8) else None)
-            if _charged(it):
-                x.fill = PatternFill("solid", fgColor=HILITE)
-    ws.freeze_panes = "E2"
-    ws.auto_filter.ref = f"A1:{get_column_letter(len(DET_COLS))}{max(len(bill.items) + 1, 2)}"
-
-
-def _late_rows(wb: Workbook, bill: Bill) -> None:
-    ws = wb.create_sheet("Late rows")
-    heads = [("Ref. No.", 25), ("Station", 8), ("Section", 40), ("Group", 10), ("Rec. Date", 12), ("Sub. Date", 12), ("TAT", 6),
-             ("Extra TAT", 9), ("Amount", 9), ("Charged", 9), ("Why", 60)]
-    for i, (t, w) in enumerate(heads, 1):
-        _cell(ws, 1, i, t, bold=True, align="center", fill="D9E1F2", wrap=True)
-        ws.column_dimensions[get_column_letter(i)].width = w
-    r = 2
-    for it in _ordered(bill):
-        if not it.extra_tat:
-            continue
-        pkg = it.cls == "Package"
-        why = it.pen_note if pkg else "not a package - no SLA deduction (single trip / extra document / Re-CPV / BS)"
-        vals = [it.file_no, it.area, _sec_title(bill, it.section), "Package" if pkg else "Single", it.rec, it.sub, it.tat, it.extra_tat,
-                it.amount, "Yes" if _charged(it) else "No", why]
-        for c, v in enumerate(vals, 1):
-            _cell(ws, r, c, v, align="left" if c in (1, 3, 11) else "center", fmt="dd/mm/yyyy" if c in (5, 6) else None)
-        r += 1
-
-
-def write_internal_check(mb: MonthBill, bill: Bill, path: Path) -> Path:
-    """NOT for the bank: every column of every row, every late row (charged or not, with why) and the Check of the month."""
-    wb = Workbook()
-    ws0 = wb.active
-    _all_rows(wb, bill)
-    _late_rows(wb, bill)
-    _check(wb, mb, bill)
-    wb.remove(ws0)
-    path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return path
 
@@ -555,7 +464,6 @@ def write_month_bill(mb: MonthBill, out_dir: Path, excel: bool = True, pdf: bool
         bill = mb.bills[ft]
         if excel:
             paths.append(write_bill_excel(mb, bill, out_dir / f"{file_stem(bill)}.xlsx"))
-            paths.append(write_internal_check(mb, bill, out_dir / f"{file_stem(bill)}_Internal_Check.xlsx"))
         if pdf:
             paths.append(write_bill_pdf(bill, out_dir / f"{file_stem(bill)}.pdf"))
         if mushak:                                    # V15: the Mushak-6.3 of the same bill
