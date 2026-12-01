@@ -17,10 +17,9 @@ RATES (BDT, from the September 2026 invoice)          In station (Dhaka / Chatto
     VAT 5 % on the amount after the penalty.
 
 PENALTY     Extra TAT 1 day = 20 %, 2 days = 30 %, 3 days or more = 50 % of the amount of that row (In and Out alike).
-    Every row with an Extra TAT is LISTED on the "Penalty" sheet.  Apply starts as Yes for a submitted PACKAGE or BANK STATEMENT (what
-    the manual bill charges) and as No for an extra document / Re-CPV row and for a row that is not submitted yet.  Change Yes / No
-    freely (the bank caused the delay ...) - every total in the workbook follows at once, and "PDF from the edited Excel" makes the
-    PDF with exactly those choices.
+    v20.1 (Naim, 01-12-2026): only a SUBMITTED PACKAGE is charged.  A single trip, extra document, Re-CPV or bank statement row is
+    never charged.  The bank's Penalty sheet lists only the charged packages (yellow on Details and on the PDF); delete a row there to
+    waive it - every total follows, and "PDF from the edited Excel" makes the PDF with exactly those rows.
 
 CHECK SHEET   what the dashboard has for the month against what is on the bill, and every row that was left out, with the reason.
 """
@@ -46,7 +45,7 @@ OUT_NAME = "Outstation - Outside Dhaka City & Chattagram City"
 ORG_TO = ("To,", "Head of Retail, Prime Bank PLC", "Facilities Tower, Kha-199/2, Maddhya Badda, Pragati Sarani, Dhaka-1212.")
 PAY_TO = ("Please Pay To - Barikoi Technologies Limited - BIN: 003495542-0408", "Prime Bank Plc, Pallabi Branch, Dhaka",
           "Account Number: 2164139026686", "Routing Number: 170262580")
-ADDRESS = ("Dr Mohsin Plaza, House 2/7, Pallabi, Mirpur, Dhaka-1216", "Phone: +8801708-549077, Email: hello@barikoi.com")
+ADDRESS = ("Dr Mohsin Plaza, House 2/7, Pallabi, Mirpur, Dhaka-1216", "Phone: +880 1987-847548, Email: hello@barikoi.com")
 
 # section key -> (station, title on the summary page, heading on the detail pages)
 SECTIONS = {
@@ -277,23 +276,21 @@ def build_month_bill(rows: list, year: int, month: int, bill_date: date | None =
                   sub=(r.sub_day or r.submitted_at.date()) if r.submitted_at else None, tat=r.tat,
                   extra_tat=int(r.extra_tat or 0), amount=rate_for(r.file_type, cls, area), category=category_of(r, cls),
                   kind=r.kind, slab=r.slab, trip_ids=_trip_ids(r), trip_status=_trip_status(r))
-        it.pct = penalty_pct(it.extra_tat)
+        # v20.1 (Naim, 01-12-2026): the SLA-breach deduction is for a PACKAGE only.  A single trip, an extra document, a Re-CPV
+        # or a bank statement row is never charged (and never marked).  A late package that is not submitted yet is not charged.
+        it.pct = penalty_pct(it.extra_tat) if cls == "Package" else 0
         if it.pct:
-            # The manual bill (September 2026: 15 penalties, every one a submitted package) charges a late PACKAGE or BANK STATEMENT
-            # only.  Every other late row is still listed, with Apply = No, so nothing is hidden and the user decides.
             if not r.submitted_at:
-                it.apply, it.pen_note = False, "not yet submitted - not charged until it is submitted"
-            elif cls != "Package" and r.slab != "BS":
-                it.apply, it.pen_note = False, "extra document / Re-CPV row - the manual bill charges packages and bank statements only"
+                it.apply, it.pen_note = False, "not yet submitted - not charged"
             else:
-                it.pen_note = "submitted after the SLA"
+                it.pen_note = "package submitted after the SLA"
         notes = []
         if r.canceled:
             notes.append("Canceled, but it was started - billed")
             mb.review.append((r.file_no, what, "Canceled trip that had been started: billed (v6 rule) - please confirm"))
         if not r.area_sure:
-            notes.append(f"area not sure: {r.area_why}")
-            mb.review.append((r.file_no, what, f"In / Out is not certain ({r.area_why}) - billed as {area}"))
+            notes.append(f"In / Out to confirm: {r.area_why}")
+            mb.review.append((r.file_no, what, f"In / Out to confirm with Naim ({r.area_why}) - billed as {area}"))
         if getattr(r, "split", False):
             notes.append("document created with the package - own row")
         if not r.submitted_at:

@@ -280,7 +280,7 @@ def main():
                  "Prime_Bank_PLC_Loan_Mushak6.3_October_2026.pdf"]:          # V15: + Mushak-6.3
         fail(f"monthly bill files: {names}; status: {app.status.get()!r}")
     from report_builder.bill_out import read_bill_excel
-    loan = read_bill_excel(next(p for p in app.out_files if p.name.startswith("Prime_Bank_PLC_Loan") and p.suffix == ".xlsx"))
+    loan = read_bill_excel(next(p for p in app.out_files if p.name == "Prime_Bank_PLC_Loan_Invoice_October_2026.xlsx"))
     if len(loan.items) != 6 or loan.subtotal != 1860:                    # v7: the package's two documents are own rows
         fail(f"monthly Loan bill: {len(loan.items)} rows, subtotal {loan.subtotal} (expected 6 rows, 1860)")
 

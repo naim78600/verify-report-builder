@@ -157,44 +157,84 @@ def classify_text(*texts: str) -> str | None:
 
 
 # ==============================================================================================================
-# ◆ DASHBOARD-MATCH LOGIC: Area In / Out
-#   coordinates first, then visit coordinates, then address words; near a border an outside place name wins.
+# ◆ DASHBOARD-MATCH LOGIC: Area In / Out  (v20.1, Naim 01-12-2026)
+#   In = inside Dhaka North / Dhaka South City Corporation or Chattogram City Corporation; everything else is Out.
+#   The ADDRESS PIN decides (not the visit GPS).  The map address of the pin (exact_address: "..., <area>, <city>") names the
+#   city corporation area exactly, so it decides first; the pin's coordinates decide only when the map address names no place.
+#   No "near the border" answers: a trip is In or Out.  Only a trip with no map address whose pin is close to the outline is
+#   marked for the user to answer (sure = False) - it never prints on the bank's bill.
 # ==============================================================================================================
-def trip_area(trip: dict) -> tuple[str, bool, str]:
-    """Decide In/Out for one trip -> (area, sure, why).
+_IN_CITY = {"dhaka", "dhaka city", "dhaka north", "dhaka south", "chattogram", "chattagram", "chittagong", "ctg",
+            # Chattogram City Corporation thanas the map writes as the last part
+            "halishahar", "pahartali", "panchlaish", "patenga", "bayazid", "bayezid", "bayejid", "chandgaon", "double mooring",
+            "doublemooring", "bakalia", "khulshi", "akbarshah", "akbar shah", "epz", "bandar", "chawkbazar", "kotwali chattogram"}
+_OUT_AREA = ("savar", "ashulia", "keraniganj", "gazipur", "tongi", "narayanganj", "siddhirganj", "fatullah", "rupganj", "purbachal",
+             "sonargaon", "dhamrai", "nawabganj", "dohar", "hathazari", "patiya", "sitakunda", "raozan", "boalkhali", "anwara",
+             "karnaphuli", "mirsharai", "fatikchhari", "banshkhali", "chandanaish", "satkania", "rangunia", "sandwip", "munshiganj",
+             "manikganj", "narsingdi", "kaliganj", "kaliakoir", "sreepur")
 
-    Uses the address coordinates first, then the end-of-visit coordinates, then text.
-    """
-    cands = []
-    for lat, lon, label in ((trip.get("lat"), trip.get("lon"), "address"),
-                            (trip.get("end_lat"), trip.get("end_lon"), "visit")):
-        if valid_coord(lat, lon):
-            area, sure, city = classify_point(float(lat), float(lon))
-            cands.append((area, sure, label, city))
-    text_hint = classify_text(trip.get("address", ""), trip.get("exact_address", ""),
-                              trip.get("area", ""), trip.get("place_name", ""))
-    if cands:
-        area, sure, label, city = cands[0]
-        why = f"লাট-লং ({label})" + (f" - {city}" if city else "")
-        # v6.1: a pin that is In but close to the edge, or whose two points disagree, is Out when the last part of the map
-        # address (the administrative area the map itself gives, e.g. "Tongi Paurashava, Gazipur Sadar" or "Washpur, Keraniganj")
-        # names a place outside the two cities.  Only the tail is read - a road name such as "Hathazari Road" never decides.
-        if area == "In" and (not sure or (len(cands) > 1 and cands[1][0] != area)):
-            tail = ", ".join([p.strip() for p in (trip.get("exact_address") or "").split(",") if p.strip()][-2:])
-            if classify_text(tail) == "Out":
-                return "Out", False, "সীমানার কাছে, ম্যাপের ঠিকানা অনুযায়ী বাইরে (" + tail + ")"
-        if len(cands) > 1 and cands[1][0] != area:
-            return area, False, "ঠিকানা ও ভিজিটের স্থানাঙ্ক আলাদা"
-        if text_hint and text_hint != area:
-            # The outlines above are rough, so an address that NAMES a place wins over a pin that lies on or
-            # near the edge, and an address that names a place outside the two cities (Keraniganj, Gazipur ...)
-            # wins over a pin that merely falls inside the rough Dhaka outline.  Always shown as "not sure".
-            if not sure or (area == "In" and text_hint == "Out"):
-                return text_hint, False, "ঠিকানার লেখা অনুযায়ী (স্থানাঙ্ক সীমানার কাছে/ভিন্ন)"
-            return area, False, "স্থানাঙ্ক ও ঠিকানার লেখা মেলেনি"
-        if not sure:
-            why = "সীমানার কাছাকাছি"
-        return area, sure, why
-    if text_hint:
-        return text_hint, False, "শুধু ঠিকানার লেখা"
-    return "In", False, "স্থানাঙ্ক ও ঠিকানা নেই"
+
+def _norm(t: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z ]", " ", (t or "").lower())).strip()
+
+
+def map_address_area(exact_address: str) -> str | None:
+    """'Road 3, Katalganj, Panchlaish, Chattogram' -> In;  'Washpur, Keraniganj' -> Out;  no place named -> None."""
+    raw = [p.strip() for p in (exact_address or "").split(",") if _norm(p)]
+    parts = [_norm(p) for p in raw]
+    if not parts:
+        return None
+    if re.search(r"\d", raw[-1]) or re.search(r"\b(road|rd|lane|house|flat|block|sector|avenue|street|level|floor)\b", parts[-1]):
+        return None                  # the last part is not a place (a typed street address) - the pin's coordinates decide
+    city = re.sub(r" (sadar|paurashava|pourashava|city corporation|upazila|thana)$", "", parts[-1]).strip()
+    area = parts[-2] if len(parts) > 1 else ""
+    if city in _IN_CITY:
+        return "Out" if any(re.search(r"\b" + w + r"\b", area) for w in _OUT_AREA) else "In"
+    if not re.search(r"[a-z]{3}", city):
+        return None
+    return "Out"                     # any other city / upazila / district (Savar, Keraniganj, Gazipur, Jaldhaka, Noakhali ...)
+
+
+_DHAKA_CITY = {"dhaka", "dhaka city", "dhaka north", "dhaka south"}
+
+
+def trip_city(trip: dict) -> str:
+    """Which In-city a trip is in: "Dhaka" / "Chattogram" ("" when it is Out or not known)."""
+    raw = [p for p in (trip.get("exact_address") or "").split(",") if _norm(p)]
+    if raw and map_address_area(trip.get("exact_address", "")) == "In":
+        return "Dhaka" if _norm(raw[-1]) in _DHAKA_CITY else "Chattogram"
+    lat, lon = trip.get("lat"), trip.get("lon")
+    if not valid_coord(lat, lon):
+        lat, lon = trip.get("end_lat"), trip.get("end_lon")
+    if valid_coord(lat, lon):
+        area, _sure, city = classify_point(float(lat), float(lon))
+        return city if area == "In" else ""
+    return ""
+
+
+def trip_area(trip: dict) -> tuple[str, bool, str]:
+    """Decide In/Out for one trip -> (area, sure, why).  why is plain English (it never goes on the bank's bill)."""
+    # Naim 01-12-2026: Hathazari is Out - a few of its places fall inside the city, most do not - whether the map address or the
+    # bank's address names it
+    # (the road named "Hathazari Road" runs through the city and is not the place)
+    if re.search(r"\bhathazari\b(?! (road|rd)\b)", _norm(trip.get("exact_address", "")) + " | " + _norm(trip.get("address", ""))):
+        return "Out", True, "Hathazari is counted as Out"
+    lat, lon = trip.get("lat"), trip.get("lon")
+    has_pin = valid_coord(lat, lon)
+    if has_pin:
+        by_map = map_address_area(trip.get("exact_address", ""))
+        if by_map:
+            return by_map, True, "address pin - map address"
+        # no map address: a bank address that NAMES an outside place (Keraniganj, Savar, Gazipur ...) makes it Out.  A bank address
+        # ending in "Dhaka" proves nothing (Savar is in Dhaka district), so an In answer is left to the pin's coordinates.
+        if classify_text(trip.get("address", "")) == "Out":
+            return "Out", True, "address pin - bank address names an outside place"
+        area, sure, city = classify_point(float(lat), float(lon))
+        return area, sure, "address pin" + (" - " + city if city else "") + ("" if sure else " (no map address, close to the outline)")
+    if valid_coord(trip.get("end_lat"), trip.get("end_lon")):            # no address pin: where the verifier was
+        area, sure, city = classify_point(float(trip["end_lat"]), float(trip["end_lon"]))
+        return area, sure, "visit location (no address pin)"
+    hint = classify_text(trip.get("exact_address", ""), trip.get("address", ""), trip.get("area", ""), trip.get("place_name", ""))
+    if hint:
+        return hint, False, "address text only (no location)"
+    return "In", False, "no location and no address"

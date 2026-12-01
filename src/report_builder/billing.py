@@ -323,6 +323,9 @@ def history_for(file_no: str, file: dict, recpv_by_file: dict, row_trip_ids: set
 
 # ------------------------------------------------------------------------------ area
 def row_area(trips: list) -> tuple[str, bool, str]:
+    """A row (package) is Out if ANY of its trips is Out (Naim: one trip outside -> the whole file is an Out package).
+    v20.1: a package whose trips are in BOTH cities (some in Dhaka City, some in Chattogram City) is Out too; the bank statement
+    trip is not counted for this (it is usually at the bank's office in Gulshan, Dhaka)."""
     results = [(geo.trip_area(t),) for _c, t in trips]
     res = [r[0] for r in results]
     outs = [r for r in res if r[0] == "Out"]
@@ -330,6 +333,9 @@ def row_area(trips: list) -> tuple[str, bool, str]:
         sure = any(r[1] for r in outs)
         why = next((r[2] for r in outs if r[1]), outs[0][2])
         return "Out", sure, why
+    cities = {geo.trip_city(t) for _c, t in trips if t.get("type_code", "") != "BANK"} - {""}
+    if len(cities) > 1:
+        return "Out", True, "trips in both Dhaka City and Chattogram City"
     sure = all(r[1] for r in res) if res else False
     why = next((r[2] for r in res if not r[1]), res[0][2] if res else "")
     return "In", sure, why

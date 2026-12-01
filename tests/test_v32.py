@@ -33,7 +33,7 @@ def test_keraniganj_is_out_even_when_the_pin_falls_in_the_rough_dhaka_outline():
     assert geo.classify_point(*inside)[0] == "In"
     t = {"lat": inside[0], "lon": inside[1], "address": "House 5, Zinzira, Keraniganj, Dhaka"}
     area, sure, _ = geo.trip_area(t)
-    assert area == "Out" and not sure                         # address names a place outside the two cities -> Out (and shown for a check)
+    assert area == "Out" and sure                             # v20.1: the address names a place outside the two cities -> Out
     t2 = dict(t, address="House 5, Gulshan, Dhaka")
     assert geo.trip_area(t2)[0] == "In"
 
