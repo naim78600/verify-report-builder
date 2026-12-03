@@ -191,10 +191,10 @@ def test_remark_keywords_v1006():
     def one(code, rem, comment=""):
         return analyze([TripView(_trip(1, code, rem, comment), "APPLICANT", "App")], True, "BS")
     s = one("OFFICE", "Information ok. LOI Signed Dhaka Head Office.")
-    assert s.done == "App Office, LOI (Signed from head office)" and s.due == "0"
+    assert s.done == "App Office, LOI" and s.due == "0"          # v22: good news not in brackets
     s = one("DOCUMENT", "Information OK. Confirmed by Receptionist. LOI not signed infront of me as entry restricted. LOI signed by "
                         "Signatory Name :Kazi Md. Saidee Designation :Asst. Manager (HR)", "LOI VERIFICATION")
-    assert s.done == "LOI (Not signed in front of me)" and s.due == "0"
+    assert s.done == "LOI" and s.due == "0"
     s = one("OFFICE", "Address ok. Information ok. Loi not signed because loi sign will be head office. Applicant was present and Signed in front of me.")
     assert s.due == "LOI (Will be verified from head office)"                # one reason; v10.0.6 wording, Due only
 

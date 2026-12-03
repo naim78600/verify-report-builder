@@ -32,7 +32,7 @@ def test_loi_signed_not_in_front_of_me_is_done_in_every_spelling():
               "Information ok. LOI wasn't signed in front of me.", "Information ok. loi verified not infornt of me"):
         s = _sum([_t(1, "OFFICE", r)])
         assert s.due == "0", (r, s.due)
-        assert "LOI (Not signed in front of me)" in s.done, (r, s.done)
+        assert "LOI" in s.done and "(" not in s.done, (r, s.done)          # v22: good news is not written in brackets
 
 
 def test_previous_signatory_replaced_by_another_is_not_a_problem():

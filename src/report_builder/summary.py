@@ -1160,8 +1160,19 @@ def _sorted(items: list[Item]) -> list[tuple[Item, str]]:
     return out
 
 
+# v22 (Naim 03-12-2026): good news is not written in brackets - the item in Done says it was done.  Only a new address is shown,
+# because the bank's record of the address has to change.  (The notes are still found: they settle other notes, e.g. a LOI signed
+# by another signatory removes "Signatory not available".)
+HIDDEN_NOTES = {"Signed from branch", "Signed from head office", "System generated - no sign required", "Signed by another signatory",
+                "Not signed in front of me"}
+
+
+def _shown(note: str) -> str:
+    return "; ".join(p for p in (note or "").split("; ") if p and p not in HIDDEN_NOTES)
+
+
 def _render(items: list[Item]) -> str:
-    return ", ".join(f"{label} ({it.note})" if it.note else label for it, label in _sorted(items))
+    return ", ".join(f"{label} ({_shown(it.note)})" if _shown(it.note) else label for it, label in _sorted(items))
 
 
 def _parts(items: list[Item]) -> list[tuple[str, str]]:
@@ -1171,6 +1182,6 @@ def _parts(items: list[Item]) -> list[tuple[str, str]]:
         if n:
             parts.append((", ", "ok"))
         parts.append((label, "ok"))
-        if it.note:
-            parts.append((f" ({it.note})", "note"))
+        if _shown(it.note):
+            parts.append((f" ({_shown(it.note)})", "note"))
     return parts

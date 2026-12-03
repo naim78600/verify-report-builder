@@ -226,7 +226,7 @@ def test_a_problem_written_under_the_pec_heading_belongs_to_the_pec_not_the_loi(
 def test_loi_not_signed_in_front_of_me_with_a_named_signatory_is_a_signed_loi():
     s = _sum([_rt(1, "DOCUMENT", "Information ok. LOI not signed in front of me. LOI signatory name: A B. Designation: Manager, HR.",
                   comment="LOI VERIFICATION")])
-    assert (s.done, s.due) == ("LOI (Not signed in front of me)", "0")            # v10.0.6: still a signed LOI (nothing Due), the fact is shown
+    assert (s.done, s.due) == ("LOI", "0")            # still a signed LOI, nothing Due (v22: the note is no longer printed)
     s = _sum([_rt(1, "DOCUMENT", "LOI not signed in front of me. Signatory not available today.", comment="LOI VERIFICATION")])
     assert "LOI" in s.due
 
@@ -261,7 +261,7 @@ def test_a_remark_with_nothing_good_in_it_is_never_passed_as_done():
     s = _sum([_rt(1, "HOUSE", "Information not ok. Mobile no is ok. Information confirm by applicant wife.")])
     assert s.due == "App House (Information not ok)"
     s = _sum([_rt(1, "OFFICE", "Information ok. Applicant said the LOI is ibase generated. No sign required.")])
-    assert s.due == "0" and "LOI (System generated - no sign required)" in s.done      # nothing to sign: not a Due
+    assert s.due == "0" and s.done.endswith("LOI")      # nothing to sign: not a Due
 
 
 def test_a_canceled_trip_counts_only_for_a_problem_the_verifier_wrote():

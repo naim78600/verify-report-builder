@@ -584,4 +584,6 @@ No report or billing rule changed. Added:
   Office closed, Applicant not taking the loan, Stop by bank, Guarantor not confirmed, Suspicious - needs review).
 - "Signed by another signatory" (info) removes Signatory not available / Will not verify again / LOI not verified; "Not stationed" removes "Does not sit".
 - `_NEUTRAL` adds picture / restriction / ID card / spelling / holding-number remarks (never a fallback note).
+- `summary.HIDDEN_NOTES` (Naim 03-12-2026): good-news notes are found but NOT printed in Done (`_render` / `_parts` via `_shown`): Signed from branch,
+  Signed from head office, System generated, Signed by another signatory, Not signed in front of me. Only "New address found & verified" is printed.
 - Tests: `tests/test_v22.py` (incl. the 03-12-2026 office case); `test_v6` "away for training" is now the keyword "Not available".
