@@ -1,6 +1,21 @@
-# Verify Report Builder — Version 20 (v20.1.0)
+# Verify Report Builder — Version 22 (v22.0.0)
 
 Prime Bank PLC ও LankaBangla-র কাজের জন্য: দৈনিক সাবমিশন ট্র্যাকার, মাসিক বিল, ফাইল হিস্টরি, **BS**, **অফিস রিসিভ** ও **WhatsApp রিমাইন্ডার (ভয়েসসহ)**। Verify থেকে **শুধু তথ্য পড়ে (GET)**, কিছু বদলায় না; পাসওয়ার্ড কোথাও সংরক্ষণ হয় না।
+
+## Version 22-এ নতুন (Report Summary: Done / Due-এর কীওয়ার্ড)
+
+ড্যাশবোর্ডের Prime Bank-এর **সব** রিমার্ক (৫,৭৩১ ফাইল, ১২,১৭৫ রকম রিমার্ক) পড়ে যেসব নেগেটিভ / পজিটিভ কথা আগে ধরা পড়ত না, সেগুলোর কীওয়ার্ড যোগ করা হয়েছে। ট্র্যাকার (ক্লাসিক ও নতুন), ফাইল হিস্টরি — সব জায়গায়।
+
+১) **অফিসে না বসা — “Not stationed at given office”:** “not stationed at the head office”, “currently working in the Rangpur Division”, “transferred to …”, “field-based / works in the field”, “does not have a specific office / desk”, “sits here occasionally”, “doesn't job at file mention address” … রিমার্কে “Information ok” থাকলেও এটি **Due**। (যেমন: আগে এমন Office Done দেখাত, এখন Due-App Office (Not stationed at given office)।)
+২) **“Information ok” থাকলেও Due থাকে:** Not stationed, Does not sit in given office, Does not live at given address, Moved to another address, No longer employed (resigned / left / retired), Office closed, Applicant not taking the loan, Stop by bank, Guarantor not confirmed, Suspicious।
+৩) **LOI সামনে সই না হওয়া স্বাভাবিক:** “LOI signed not in front of me”, “did not / didn't sign in front of me”, “signed in front not of me”, “wasn't signed in front of me”, “verified not infornt of me” (entry restricted / reception-এ জমা) — সব বানানে **LOI Done**, Due-তে নয়।
+৪) **নতুন সিগনেটরি:** “Previous signatory not available / will not sign a second time” এর পরে অন্য / নতুন সিগনেটরি সই করলে (signatory name, signed by, another signatory) — LOI Done; আগের সিগনেটরির কথা আর Due নয়। লেখা “Information ok.Loi signed” (ফুল-স্টপের পরে স্পেস নেই) — এখন দুটি আলাদা বাক্য ধরা হয়।
+৫) **LOI-র নতুন নোট (Due):** LOI not genuine (fake, duplicate, HR did not issue, not authorized to sign) · LOI to be verified from issuing office · Will not verify again · Hard copy not verified · Signatory disagree · Signatory not available (busy, transferred, no HR at this office)। পে-স্লিপ যাচাই না হওয়ার আরও কথা “HR verifies salary certificate only”-তে।
+৬) **ব্যাংক স্টেটমেন্টের নতুন নোট (Due):** Applicant help needed · Account not active · Authorisation letter not accepted · Signature not updated · Bank name needed · Statement not provided।
+৭) **বাসা / অফিস / সাধারণ (Due):** Does not live (now / no longer / lives in another area …), Moved to another address (house shift, moved house, will leave this house), No longer employed (retired, left this job), Applicant not taking the loan (doesn't need loan / card, loan cancelled), Stop by bank (loan will not be approved, no need to verify, application closed), Not applicable, Guarantor not confirmed, Suspicious - needs review, Trade licence expired, Address not found, Call not received (not answering, could not contact), Not known to neighbours (do not recognize), Not available (training, maternity leave, hospitalized, night shift, abroad)।
+৮) **Done-এ ভালো খবর ব্র্যাকেটে লেখা হয় না:** Signed from branch, Signed from head office, System generated, Signed by another signatory, Not signed in front of me — এগুলো আর Done-এর ব্র্যাকেটে আসে না, শুধু “LOI”। ব্যতিক্রম “New address found & verified” — ঠিকানা বদলেছে, ব্যাংকের জানা দরকার।
+৯) **সমস্যা নয় (কখনো নোট হয় না):** ছবি তোলা যায়নি / restricted, ID কার্ড নেই, বানান / নাম মিসম্যাচ, হোল্ডিং নম্বর নেই।
+বাকি সব নিয়ম (SLA, TAT, In/Out, বিল, জরিমানা, ট্র্যাকারের সারি) v20.1.0-এর মতোই। সব কীওয়ার্ডের তালিকা: “VRB v22 Rules and Keywords” PDF।
 
 ## Version 20.1-এ নতুন (মাসিক বিল)
 
@@ -512,6 +527,9 @@ Reference: `shell.py`, `pages.py`, `gui.ReportsPage`, `i18n.py`.
 
 ### Version 12.0.0 (১৮ নভেম্বর) — সহজ স্ক্রিন, ৫ বার রিমাইন্ডার + ভয়েস, এক-চাপে উত্তর, Online BS স্লিপ
 উপরের “Version 12-এ নতুন” টেবিল দেখুন। সব নিয়ম ফাংশন ধরে `docs/TECH_MEMO.md`-এর ১৫ নম্বর অংশে।
+
+### Version 22.0.0 (৩ ডিসেম্বর) — Done / Due-এর আরও অনেক কীওয়ার্ড (Prime Bank-এর সব রিমার্ক পড়ে)
+Not stationed at given office (Information ok থাকলেও Due), LOI সামনে সই না হওয়া = Done, নতুন সিগনেটরি সই করলে আগের সমস্যা বাদ, LOI / ব্যাংক স্টেটমেন্ট / বাসা / অফিসের নতুন নোট। বিস্তারিত উপরে “Version 22-এ নতুন”-এ।
 
 ### Version 20.1.0 (১ ডিসেম্বর) — বিল: In/Out শুধু সিটি কর্পোরেশন দিয়ে, জরিমানা শুধু প্যাকেজে, ব্যাংকের Excel পরিষ্কার, HD লোগো
 উপরে “Version 20.1-এ নতুন” দেখুন।
