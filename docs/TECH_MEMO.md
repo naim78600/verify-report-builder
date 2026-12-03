@@ -573,3 +573,15 @@ No report or billing rule changed. Added:
 - No internal workbook and no Check sheet (Naim 01-12-2026).
 - Logo `assets/barikoi_logo.png` 3000 px (official wordmark from barikoi.com + "Maps for Businesses"); `ADDRESS` phone +880 1987-847548.
 
+
+## 23. v22.0.0 - Done / Due keywords from every Prime Bank remark (Naim 03-12-2026)
+- Source: all 5,731 Prime Bank files on the dashboard (12,175 different trip remarks), read GET-only; every sentence with a negative word that no rule
+  matched was reviewed. New rules live in `summary._V22_BEFORE` (each list is inserted into `NOTE_RULES` before the named rule).
+- `summary._sentences`: a full stop between two lower-case letters ("ok.Loi") also ends a sentence ("Md.Karim", "No.12" do not).
+- `summary._normalize` (called by `_trip_text`): every spelling of "LOI signed not in front of me" -> "LOI signed (not in front of me)" = info
+  note "Not signed in front of me" (Done only); "previous signatory will not sign a second time" followed by another signatory -> "previous signatory replaced".
+- `STRONG_NOTES`: notes that "Information ok" does not cancel (Not stationed at given office, Does not sit, Does not live, No longer employed, Moved,
+  Office closed, Applicant not taking the loan, Stop by bank, Guarantor not confirmed, Suspicious - needs review).
+- "Signed by another signatory" (info) removes Signatory not available / Will not verify again / LOI not verified; "Not stationed" removes "Does not sit".
+- `_NEUTRAL` adds picture / restriction / ID card / spelling / holding-number remarks (never a fallback note).
+- Tests: `tests/test_v22.py` (incl. the 03-12-2026 office case); `test_v6` "away for training" is now the keyword "Not available".

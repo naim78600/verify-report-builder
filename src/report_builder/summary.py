@@ -87,7 +87,12 @@ def clean_text(s: str | None) -> str:
 # "HR payslip will be not verified. HR will verified only salary certificate." = HR verifies the salary certificate only.
 _PAYSLIP_ONLY = (r"(?:does\s*n[o']?t|do\s*n[o']?t|not)\s+(?:be\s+)?verif\w*[^.\n]{0,40}(?:pay\s*slip|payslip)|pay\s*slip[^.\n]{0,60}"
                  r"(?:(?:will\s+)?(?:be\s+)?not\s+verif|does\s*n[o']?t\s+verif)|"
-                 r"only\s+(?:verif\w*\s+)?(?:the\s+)?salary\s+certificate|verif\w*\s+only\s+(?:the\s+)?salary\s+certificate")
+                 r"only\s+(?:verif\w*\s+)?(?:the\s+)?salary\s+certificate|verif\w*\s+only\s+(?:the\s+)?salary\s+certificate|"
+                 # v22 (all Prime Bank remarks, 03-12-2026): more ways of saying the pay slip is not verified
+                 r"did\s*n[o']?t\s+verify\s+(?:the\s+)?pay\s*slip|(?:deny|denied|refus\w*)\s+to\s+verify\s+(?:the\s+)?pay\s*slip|"
+                 r"did\s+not\s+sign\s+(?:the\s+)?pay\s*slip|do\s+not\s+provide\s+pay\s*slips?|pay\s*slip\s+was\s+not\s+issued|"
+                 r"can'?t\s+(?:sign|signature)\s+(?:in|on)\s+(?:the\s+)?pay\s*slip|pay\s*slip\s+is\s+automatically\s+generated|"
+                 r"did\s+not\s+verify\s+pay\s*c?lip")
 _PAYSLIP_RX = re.compile(_PAYSLIP_ONLY, re.IGNORECASE)
 # "Phone number :- Not interested" / "Number: Disagree to give number" / "signatory deny to provide visiting card" describe a contact detail the
 # person kept back, not a refusal to verify
@@ -208,13 +213,142 @@ NOTE_RULES = [
     _r(r"unable\s+to|could\s*n[o']?t\s+(?:be\s+)?(?:verif\w*|complet\w*)|not\s+possible\s+to\s+verif\w*|"
        r"verification\s+(?:could\s+not|cannot|can'?t)", "Could not verify"),
 ]
+# ==============================================================================================================
+# ★ DONE/DUE LOGIC: 2a-v22. more keywords (Naim 03-12-2026, read from every Prime Bank remark on the dashboard, 12,175 different
+#   remarks / 5,731 files).  Each list is put into NOTE_RULES just before the named rule, so the more specific words are tried first.
+# ==============================================================================================================
+_NEG = r"(?:does\s*n[o']?t|do\s*n[o']?t|did\s*n[o']?t|doesn'?t|don'?t|didn'?t|not)"
+_V22_BEFORE: dict[str, list] = {
+    # ---- good news / LOI done (Done only) ----
+    "Need forwarding letter": [
+        # "LOI signed not in front of me" in all its spellings is rewritten by _normalize() to "LOI signed (not in front of me)"
+        _r(r"signed\s+\(not\s+in\s+front\s+of\s+me\)", "Not signed in front of me", "loi"),
+        _r(r"(?:computer|system)[\s-]*generated[^.\n]{0,80}(?:no\s+(?:one\s+can\s+)?sign\w*|(?:does\s*n[o']?t|do\s*n[o']?t)\s+require\s+(?:any\s+)?sign\w*|"
+           r"no\s+signature|not\s+require\s+(?:any\s+)?sign\w*)", "System generated - no sign required", "loi"),
+        _r(r"(?:loi\s+)?sign\w*\s+by\s+another\s+signat\w*|(?:take|took|taken)\s+(?:the\s+)?sign\w*\s+from\s+another\s+signat\w*|"
+           r"new\s+(?:loi\s+)?signator\w*[^.\n]{0,60}sign\w*\s+(?:in\s*front|infront)|previous\s+signatory\s+replaced", "Signed by another signatory", "loi"),
+    ],
+    # ---- LOI problems (Due) ----
+    "LOI not verified": [
+        _r(r"\bfake\b|duplicate[^.\n]{0,30}(?:made\s+)?(?:from\s+)?outside|did\s+not\s+issue\s+(?:this|the)\s+(?:loi|certificate|salary)|"
+           r"this\s+(?:loi\s+)?is\s+not\s+the\s+(?:applicant'?s\s+)?loi|(?:given\s+|applicant'?s\s+)?loi\s+(?:was\s+|is\s+)incorrect|"
+           r"(?:loi|certificate|pay\s*slip|it)\s+was\s+not\s+(?:provided|issued|given)\s+by\s+(?:the\s+)?hrd?\b|"
+           r"signature\s+on\s+the\s+(?:issued\s+)?loi\s+is\s+not|not\s+authori[sz]ed\s+to\s+sign|salary\s+certificate\s+mismatch|"
+           r"lol\s+signer\s+is\s+not\s+given\s+by|not\s+issued\s+by\s+hrd", "LOI not genuine", "loi"),
+        _r(r"will\s+not\s+be\s+verified\s+(?:from|by)\s+(?:this|the\s+\w+|dhaka)\s+office|can\s+(?:only\s+)?(?:be\s+)?verified\s+from\s+where|"
+           r"can\s+only\s+verify\s+\w+\s+employees|issued\s+from\s+\w+[^.\n]{0,40}will\s+not\s+be\s+verified|not\s+given\s+by\s+the\s+\w+\s+office|"
+           r"(?:because|as)\s+(?:of\s+)?(?:the\s+)?(?:given\s+)?loi\s+(?:was\s+)?verified\s+from\s+(?:the\s+)?[\w ]{2,30}\bbranch\b|cannot\s+verify\s+other\s+unit|"
+           r"verification\s+of\s+the\s+pay\s*slip[^.\n]{0,60}will\s+not\s+be\s+verified", "LOI to be verified from issuing office", "loi"),
+        _r(r"(?:cannot|can'?t|will\s+not|won'?t|do\s+not|does\s+not)\s+(?:be\s+)?(?:verif\w*|sign\w*)[^.\n]{0,30}(?:a\s+)?(?:second|2nd|\d+\s*nd)\s+time|"
+           r"verified\s+once\s+before|loi\s+will\s+be\s+not\s+verify\s+(?:\d+\s*nd|second)\s+time|cannot\s+be\s+approached\s+a\s+second\s+time",
+           "Will not verify again", "loi"),
+        _r(r"(?:does\s*n[o']?t|do\s*n[o']?t|did\s*n[o']?t|will\s+(?:be\s+)?not)\s+verif\w*\s+(?:the\s+)?(?:hard\s*copy|printed|photocopy|manually)|"
+           r"hard\s*copy\s+does\s*n[o']?t\s+verif\w*|(?:loi|certificate)\s+(?:will\s+be\s+)?not\s+verif\w*\s+(?:manually|physically)|"
+           r"not\s+verified\s+physically|does\s+not\s+verify\s+hard\s+copy|hard\s+copy\s+or\s+hand\s+to\s+hand", "Hard copy not verified", "loi"),
+        _r(r"signator\w*\s+(?:deny|denied|refus\w*)\s+to\s+verif\w*|not\s+cooperating\s+for\s+the\s+loi|no\s+one\s+(?:else\s+)?(?:will|is\s+willing\s+to)\s+(?:sign|verif)|"
+           r"no\s+one\s+is\s+willing\s+to\s+verif\w*|the\s+signatory\s+cannot\s+sign|loi\s+did\s*n[o']?t\s+get\s+signed|"
+           r"did\s+not\s+need\s+to\s+verify\s+this\s+loi|director\s+can'?t\s+sign\s+loi", "Signatory disagree", "loi"),
+        _r(r"signator\w*\s+could\s+not\s+be\s+reached|signator\w*\s+has\s+not\s+been\s+found|no\s+one\s+can\s+say[^.\n]{0,40}signato|"
+           r"signator\w*\s+is\s+transferred|no\s+(?:hr|accounts?)\s+(?:or\s+accounts\s+)?(?:personnel|department)?[^.\n]{0,30}(?:available|in\s+the|at\s+this)|"
+           r"there\s+is\s+no\s+(?:hr|higher\s+official|superior)|no\s+(?:higher|superior)\s+officer|this\s+office\s+has\s+no\s+hr|"
+           r"signator\w*\s+(?:was\s+)?(?:so\s+)?busy|signatory\s+does\s*n[o']?t\s+sit|signatory\s+(?:\w+\s+){0,4}is\s+not\s+sit|"
+           r"(?:loi\s+)?signator\w*\s+not\s+sit|signatory\s+does\s+not\s+sit\s+in\s+the\s+head\s+office", "Signatory not available", "loi"),
+    ],
+    # ---- bank statement (Due) ----
+    "Disagree to verify": [
+        _r(r"(?:without|in\s+the\s+absence\s+of)\s+(?:the\s+)?(?:applicant|guarantor|pg)(?:['’]s)?\s*(?:help|assistance|cooperation|presence)?[^.\n]{0,60}"
+           r"(?:not\s+possible|impossible|cannot|can'?t)|not\s+possible\s+without\s+(?:the\s+)?(?:applicant|guarantor)|"
+           r"(?:did\s*n[o']?t|didn'?t|cannot|can'?t|could\s*n[o']?t)\s+help\s+(?:to\s+)?withdraw|need\s+applicant\s+help|hard\s+to\s+find\s+without", "Applicant help needed"),
+        _r(r"account\s+is\s+not\s+active|inactive\s+account|\bdormant\b|(?:does\s+not|doesn'?t)\s+have\s+(?:this|an?|any)\s+(?:bank\s+)?account|"
+           r"no\s+account\s+with|does\s+not\s+have\s+an\s+account", "Account not active"),
+        _r(r"authori[sz]ation\s+l[ae]tt?er[^.\n]{0,30}(?:can'?t|cannot|not)\s+(?:be\s+)?accept\w*|withdraw\w*\s+l[ae]tt?er[^.\n]{0,40}(?:over\s*writ\w*|not\s+match|does\s+not\s+match)|"
+           r"given\s+format\s+(?:is|are)\s+(?:wrong|not\s+valid|invalid)|(?:missing|without)\s+(?:attested\s+)?authori[sz]ed\s+signature|"
+           r"name\s+given\s+in\s+the\s+file\s+does\s+not\s+match\s+the\s+name\s+of\s+the\s+withdraw", "Authorisation letter not accepted"),
+        _r(r"signature\s+(?:card\s+)?(?:has\s+)?not\s+(?:been\s+)?(?:update\w*|uploaded)|signature\s+card\s+not", "Signature not updated"),
+        _r(r"bank\s+name\s+(?:not\s+(?:provided|given)|need\w*)|need\s+bank\s+name|given\s+bank\s+name\s+is\s+wrong", "Bank name needed"),
+        _r(r"bank\s+statement\s+not\s+provided|(?:deny|refus\w*|not\s+agree)\s+to\s+give\s+(?:\w+\s+){0,2}(?:bank\s+)?statement|declined\s+to\s+provide\s+the\s+bank\s+statement|"
+           r"not\s+interest(?:ed)?\s+to\s+provide\s+bank|not\s+providing\s+statements?\s+for|not\s+possible\s+to\s+provide\s+a\s+statement|"
+           r"could\s+not\s+provide\s+a\s+bank\s+statement|cannot\s+provide\s+new|without\s+hr\s+approval|cannot\s+generate\s+any\s+bank\s+statement",
+           "Statement not provided"),
+        _r(r"\bdeny\s+to\s+(?:verify|confirm)|(?:does\s*n[o']?t|don'?t|do\s+not|did\s+not)\s+(?:want|agree|allow\w*)\s+(?:to\s+|the\s+|with\s+the\s+|anyone\s+)?"
+           r"(?:do\s+(?:cpv|house|the)|confirm|verif\w*|cpv|house\s+verif|office\s+verif|residence|meet|talk|entry|the\s+guarantor|me\b)|"
+           r"did\s*n[o']?t\s+allow\w*|not\s+agree\s+to|(?:is\s+)?not\s+cooperat\w*|did\s*n[o']?t\s+cooperate|no\s+one\s+is\s+doing\s+any\s+kind\s+of\s+cooperation|"
+           r"not\s+proceed(?:ing)?\s+with\s+(?:the\s+)?verification|would\s+not\s+proceed", "Disagree to verify"),
+    ],
+    # ---- house / office (Due; these stay even when the remark says "Information ok") ----
+    "Does not live at given address": [
+        _r(r"not\s+(?:stationed|posted|based)\s+(?:at|in)\b|(?:is|was|has\s+been|currently)\s+(?:stationed|posted)\s+(?:at|in|to)\b|"
+           r"(?:has\s+been\s+|was\s+|got\s+|been\s+|is\s+|temporarily\s+)?transferr?(?:ed|ing)?\s+(?:to|from)\b|transfer(?:red)?\s+(?:to\s+)?another|"
+           r"(?:currently|now|presently)\s+(?:working|works|posted|stationed|on\s+duty)\s+(?:in|at)\s+(?:the\s+)?(?:[\w-]+\s+){0,3}"
+           r"(?:division|district|zone|zonal|region\w*|area|branch|unit|depot|upazila|outside|another)\b|"
+           r"shifted\s+(?:his\s+office\s+)?to\s+(?:another\s+|the\s+)?(?:[\w-]+\s+){0,2}(?:branch|office|unit|depot)|"
+           r"field[\s-]*(?:based|work\w*|job|executive|level|duty|staff)|works?\s+(?:in|on)\s+(?:the\s+|a\s+)?field|does\s+(?:field|marketing)\s+work|"
+           r"(?:works|working|operates)\s+in\s+the\s+field|" + _NEG + r"\s+(?:sit|work|serve|job|do\s+office|doing\s+office)\s+(?:in|at|on)\s+(?:the\s+|this\s+)?(?:file\s+|fill\s+)?"
+           r"(?:given|mention\w*|provided|this\s+(?:address|office)|here|head\s+office)|is\s+not\s+doing\s+office|does\s+not\s+do\s+office|"
+           r"(?:does\s*n[o']?t|do\s*n[o']?t|should\s+not)\s+(?:come|stay|attend)\s+(?:to\s+|in\s+)?(?:this|the)\s+office|sits?\s+(?:here\s+)?occasionally|"
+           r"mostly\s+on\s+(?:branch\s+)?visits|stayed\s+on\s+visits|(?:does\s*n[o']?t|do\s*n[o']?t|not)\s+have\s+(?:a\s+|any\s+)?(?:specific|physical|separate|fixed)\s+(?:office|desk)|"
+           r"(?:no|does\s+not\s+have\s+a)\s+desk\s+in|sits?\s+(?:on|in|at)\s+another\s+(?:address|office|location)|"
+           r"works?\s+(?:in|at)\s+(?:another|other)\s+(?:location|branch|unit|office|address)|applicant\s+works\s+in\s+(?:chittagong|chattogram|dhaka)|"
+           r"(?:does\s+not|doesn'?t)\s+operate\s+(?:his\s+|an\s+)?office", "Not stationed at given office"),
+        _r(r"(?:now|currently)\s+(?:does\s*n[o']?t|didn'?t|did\s+not|not)\s+(?:live|resid\w+)|(?:does\s*n[o']?t|not)\s+(?:currently\s+)?resid\w+\s+(?:here|there|at\s+the\s+given)|"
+           r"no\s+longer\s+(?:live|lives|resid\w+)|lives?\s+in\s+(?:another|other|a\s+different)\s+(?:address|area|place|house)|"
+           r"(?:does\s*n[o']?t|doesn'?t)\s+live\s+(?:here|in\s+\w+)|only\s+visits[^.\n]{0,30}guest|not\s+(?:currently\s+)?residing\s+at|"
+           r"used\s+to\s+live\s+at|does\s+not\s+live\s+at\s+this\s+address", "Does not live at given address"),
+    ],
+    "Not found at given address": [
+        _r(r"moved\s+(?:house|home|to\s+another)|house\s+shift\w*|(?:has\s+been\s+|have\s+)?shifted\s+to\s+(?!another\s+(?:branch|office))\w+|"
+           r"will\s+(?:leave|be\s+shifting\s+(?:to|from)|shift)\s+(?:this\s+house|from|to)\b", "Moved to another address"),
+    ],
+    "No longer operates at given address": [
+        _r(r"\bretired\b|left\s+(?:this|his|her|the)\s+(?:job|organi[sz]ation|company|office)|has\s+left\s+this\s+company|\bterminat\w+|\bdismiss\w+|"
+           r"no\s+longer\s+(?:in|with)\s+(?:this|the)\s+(?:company|office|job)", "No longer employed at given office"),
+        _r(r"(?:does\s*n[o']?t|do\s*n[o']?t|don'?t)\s+(?:need|want)\s+(?:a\s+|any\s+|the\s+)?(?:loan|credit\s+card|card)|(?:cancel\w*|withdr[ae]w\w*)\s+(?:his|her|the)\s+loan|"
+           r"loan\s+(?:has\s+been\s+)?cancel\w*|load\s+has\s+been\s+cancel\w*|will\s+not\s+take\s+(?:the\s+)?(?:credit\s+)?cards?|"
+           r"(?:does\s*n[o']?t|don'?t)\s+want\s+to\s+take\s+(?:the\s+)?(?:loan|credit|card)|no\s+longer\s+interested\s+in\s+taking", "Applicant not taking the loan"),
+        _r(r"loan\s+will\s+not\s+be\s+approved|no\s+need\s+(?:to\s+)?(?:verify|collect|house\s+verification|for\s+verification)|so\s+do\s+not\s+(?:do\s+the\s+)?verif\w*|"
+           r"application\s+has\s+been\s+closed|will\s+not\s+get\s+the\s+loan", "Stop by bank"),
+        _r(r"(?:verification|statement|bs)\s+(?:is\s+)?not\s+applicable", "Not applicable"),
+        _r(r"(?:no\s+longer|is\s+not)\s+(?:the\s+)?(?:applicant'?s?\s+)?(?:a\s+)?guarantor\b|not\s+a\s+guarantor\s+for|does\s+not\s+know\s+the\s+(?:mentioned\s+)?(?:pg|guarantor|applicant)|"
+           r"actual\s+owner[^.\n]{0,40}is\s+not\s+the\s+(?:guarantor|applicant)|does\s+not\s+want\s+the\s+guarantor\s+to\s+be\s+informed|"
+           r"(?:pg|guarantor)\s+will\s+not\s+sign|does\s+not\s+want\s+the\s+applicant'?s\s+family\s+to\s+know", "Guarantor not confirmed"),
+        _r(r"\bsuspicious\b|\bfraud\w*|\bforged\b", "Suspicious - needs review"),
+        _r(r"trade\s+licen[cs]e\s+(?:has\s+)?expired|no\s+trade\s+licen[cs]e", "Trade licence expired"),
+    ],
+    "Office closed": [
+        _r(r"operations?\s+(?:are\s+)?(?:currently\s+)?closed|temporar\w+\s+closed|\bshut\s+down\b", "Office closed"),
+    ],
+    "Given address wrong": [
+        _r(r"(?:house|office|applicant)\s+(?:could\s+not\s+be|not)\s+(?:found|located)|could\s+not\s+be\s+located", "Address not found"),
+    ],
+    "Phone switch off": [
+        _r(r"has\s+not\s+responded|not\s+answering|could\s*n[o']?t\s+(?:contact|reach)|can'?t\s+contact|calls?\s+(?:was\s+|were\s+)?not\s+(?:answered|received)|"
+           r"not\s+receive\s+call|repeatedly\s+disconnect\w*", "Call not received"),
+    ],
+    "Signature missing": [
+        _r(r"(?:do|does)\s+not\s+recogni[sz]e|could\s+not\s+get\s+any\s+information", "Not known to neighbours/guard"),
+    ],
+    "Will try again later": [
+        _r(r"out\s+of\s+(?:the\s+)?office\s+for|(?:in|for)\s+(?:a\s+)?training|attending\s+training|maternity\s+leave|hospitali[sz]ed|admitted\s+(?:to|in)\s+(?:the\s+)?hospital|"
+           r"night\s+shifts?|outside\s+of\s+the\s+office|\babroad\b|outside\s+the\s+country|will\s+not\s+be\s+present|\bdemise\b|not\s+sure\s+when\s+(?:he|she)\s+will\s+return",
+           "Not available"),
+    ],
+}
+for _anchor, _new in _V22_BEFORE.items():
+    _at = next(i for i, r in enumerate(NOTE_RULES) if r[1] == _anchor)
+    NOTE_RULES[_at:_at] = _new
+
+# notes that "Information ok" does NOT cancel: the visit itself shows the person is not where the file says
+STRONG_NOTES = {"Not stationed at given office", "Does not sit in given office", "Does not live at given address", "No longer employed at given office",
+                "Moved to another address", "Office closed", "Applicant not taking the loan",
+                "Guarantor not confirmed", "Suspicious - needs review", "Stop by bank"}
+
 # good-news notes: written in Done only, never repeated in Due
 # ==============================================================================================================
 # ★ DONE/DUE LOGIC: 2b. good-news notes
 #   shown in Done only, never repeated in Due.
 # ==============================================================================================================
 INFO_NOTES = {"System generated - no sign required", "New address found & verified", "Signed from branch", "Signed from head office",
-              "Not signed in front of me"}
+              "Not signed in front of me", "Signed by another signatory"}
 
 # ==============================================================================================================
 # ★ DONE/DUE LOGIC: 2c. fallback note
@@ -234,7 +368,12 @@ _NEUTRAL = re.compile(
     r"not\s+given)|hard\s*copy\s+provided|information\s+ok|address\s+(?:is\s+)?ok|proper\s+address|phone\s*(?:number)?\s*:\s*n/?a|"
     r"no\s+(?:business\s+)?(?:sign\s*board|name\s*plate|holding)|name\s*:|designation\s*:|organi[sz]ation\s*:|"
     r"address\s+(?:is\s+)?mis\s?match|given\s+(?:residence\s+)?address|new\s+address|(?:mobile|phone)\s+(?:number|no)\s+(?:is\s+)?wrong|"
-    r"correct\s+(?:mobile\s+)?number|entry\s+restricted|outsiders?\s+(?:are\s+)?not\s+allowed|photograph|remarks\s+update",
+    r"correct\s+(?:mobile\s+)?number|entry\s+restricted|outsiders?\s+(?:are\s+)?not\s+allowed|photograph|remarks\s+update|"
+    # v22: picture / ID-card / spelling remarks are not a verification problem
+    r"(?:can'?t|cannot|could\s*n[o']?t|not)\s+(?:take|taking|click\w*)\s+(?:any\s+|proper\s+|inside\s+|enough\s+|office\s+(?:building\s+)?)?(?:pictures?|photos?|pic)\b|"
+    r"pictures?\s+(?:are\s+)?(?:not\s+allowed|restricted|totally\s+restricted)|restrict\w*|no\s+(?:job\s+)?id\s+card|not\s+clear|photo\s+is\s*n'?t\s+recent|"
+    r"spelling|name\s+(?:is\s+)?mis\s?match|(?:designation|office\s+name)\s+(?:is\s+|was\s+)?(?:wrong|incorrect|mismatch)|given\s+(?:number|phone|designation|name)|"
+    r"holding\s+(?:number|no)|signed\s+\(not\s+in\s+front\s+of\s+me\)|previous\s+signatory\s+replaced",
     _I)
 _INFO_NOT_OK = re.compile(r"information\s+not\s+ok", _I)
 
@@ -313,7 +452,9 @@ class Summary:
 
 
 def _sentences(text: str) -> list[str]:
-    parts = re.split(r"(?<=[.!?])\s+|\n+|\.{2,}", text)
+    # v22: verifiers often leave no space after a full stop ("Division.Information ok.Loi signed ..."): a stop between two
+    # lower-case letters (or a lower-case word and a capital) also ends a sentence; "Md.Karim", "No.12", "H.127" do not.
+    parts = re.split(r"(?<=[.!?])\s+|(?<=[a-z]{2}[.!?])(?=[A-Za-z]{2})|\n+|\.{2,}", text)
     return [p.strip(" .;,-") for p in parts if p and p.strip(" .;,-")]
 
 
@@ -429,11 +570,44 @@ def _latest_appt_reason(trip: dict) -> list:
 # ★ DONE/DUE LOGIC: 4b. text read = REMARKS only
 #   the back-office comment is the instruction, not the result; an open trip adds its newest appointment reason.
 # ==============================================================================================================
+# ==============================================================================================================
+# ★ DONE/DUE LOGIC: 4b-v22. normal remarks that only LOOK negative (Naim 03-12-2026)
+#   "LOI signed not in front of me" (entry restricted / reception) is a normal, signed LOI - every spelling becomes one plain phrase
+#   "LOI signed (not in front of me)" (Done, with that note, never Due).  "Previous signatory will not sign a second time" followed by
+#   another signatory who signed is a replaced signatory, not a problem.
+# ==============================================================================================================
+_NIF = re.compile(
+    r"\b(?P<doc>loi|lol|pay\s*slip|salary\s+cert\w*)(?P<also>\s+(?:&|and)\s+pay\s*slip)?\s+(?:he\s+|has\s+been\s+|was\s+|is\s+|were\s+)?"
+    r"(?:did\s*n[o'’]?t\s+|didn[’']?t\s+|was\s*n[o'’]?t\s+|wasn[’']?t\s+|has\s+not\s+been\s+|is\s+not\s+|not\s+)?(?:get\s+)?"
+    r"(?:signed|signe?d?|sing\w*|verif\w*|varif\w*)\s+(?:in\s+)?(?:not\s+)?(?:in\s*front|infront|infornt|infont)\s+(?:not\s+)?(?:of\s+)?me\b", _I)
+_NIF_BARE = re.compile(r"(?:^|(?<=[.\n]))\s*not\s+(?:in\s*front|infront|infornt)\s+of\s+me\b", _I)
+_PREV_SIGNATORY = re.compile(
+    r"previous\s+(?:loi\s+)?(?:signator\w*|signatury|authori[sz]ed\s+person|loi\s+issu\w+\s+person)[^.\n]{0,60}?"
+    r"(?:will\s+not|won'?t|not)\s+sign[^.\n]{0,40}?(?:second|2nd|\d+\s*nd)\s+time|"
+    r"(?:signator\w*|signatury)\s+said\s+(?:that\s+)?(?:i\s+am|he\s+is)\s+not\s+the\s+previous\s+(?:loi\s+)?(?:signator\w*|signatury|issuer)\s*(?:person)?|"
+    r"loi\s+issued\s+person\s+will\s+not\s+sign\s+the\s+loi\s+second\s+time", _I)
+_REPLACED_BY = re.compile(r"signator\w*\s*(?:name|:)|sign\w*\s+by\b|another\s+signat\w*|new\s+(?:loi\s+)?signat\w*|\d+\s*nd\s+time\s+loi\s+verif\w*|"
+                          r"loi\s+(?:sign\w*|verif\w*)\s+(?:in\s*front|infront|by)", _I)
+
+
+def _normalize(text: str) -> str:
+    def nif(m):
+        if not re.search(r"\bnot\b|n[’']t\b", m.group(0), _I):
+            return m.group(0)
+        doc = "LOI" if m.group("doc").lower() in ("loi", "lol") else m.group("doc")
+        return f"{doc}{m.group('also') or ''} signed (not in front of me)"
+    out = _NIF.sub(nif, text)
+    out = _NIF_BARE.sub(" LOI signed (not in front of me)", out)
+    if _PREV_SIGNATORY.search(out) and _REPLACED_BY.search(_PREV_SIGNATORY.sub(" ", out)):
+        out = _PREV_SIGNATORY.sub("previous signatory replaced", out)
+    return out
+
+
 def _trip_text(trip: dict) -> tuple[str, str]:
     """(outcome text = remarks (+ appointment reasons while the trip is still open), comment)."""
     rem = clean_text(trip.get("remarks"))
     appts = [] if trip.get("status_code") == 5 else _latest_appt_reason(trip)
-    outcome = _CONTACT_REFUSAL.sub(" ", "\n".join([x for x in [rem] + appts if x]))
+    outcome = _normalize(_CONTACT_REFUSAL.sub(" ", "\n".join([x for x in [rem] + appts if x])))
     return outcome, clean_text(trip.get("comment"))
 
 
@@ -480,8 +654,15 @@ def _notes_for(text_all: str, outcome: str, rules, loi_trip: bool = False) -> tu
     found = _collect(text_all, rules)
     positive = bool(_POSITIVE.search(outcome)) and not _INFO_NOT_OK.search(outcome)
     if positive:
-        found["muted"] = [n for n in found["trip"] if n not in INFO_NOTES and n in M9_SEVERE]
-        found["trip"] = [n for n in found["trip"] if n in INFO_NOTES]
+        # v22: "Information ok" does not cancel what shows the person is not at the given address / office (STRONG_NOTES)
+        found["muted"] = [n for n in found["trip"] if n not in INFO_NOTES and n in M9_SEVERE and n not in STRONG_NOTES]
+        found["trip"] = [n for n in found["trip"] if n in INFO_NOTES or n in STRONG_NOTES]
+    if "Not stationed at given office" in found["trip"] and "Does not sit in given office" in found["trip"]:
+        found["trip"].remove("Does not sit in given office")       # v22: one reason, the more exact one
+    if "Signed by another signatory" in found["loi"]:
+        for n in ("Signatory not available", "Will not verify again", "LOI not verified"):
+            if n in found["loi"]:
+                found["loi"].remove(n)                              # v22: the LOI was signed by a new signatory
     sl = _sentences(outcome)
     last_done = max((i for i, x in enumerate(sl) if _done_sentence(x)), default=-1)
     last_loi_done = max((i for i, x in enumerate(sl) if _done_sentence(x) and (loi_trip or _LOI_WORD.search(x))), default=-1)

@@ -257,7 +257,7 @@ def test_a_remark_with_nothing_good_in_it_is_never_passed_as_done():
     from report_builder.summary import TripView, analyze
     t = _rt(1, "GUARANTOR_OFFICE", "The guarantor is currently away for training and is expected to return to the given address after one month.")
     s = analyze([TripView(t, "GUARANTOR", "PG")], True, "BS")
-    assert s.due.startswith("PG Office (") and s.uncertain
+    assert s.due == "PG Office (Not available)"          # v22: "away for training" is a keyword now (before: a fallback note + Check)
     s = _sum([_rt(1, "HOUSE", "Information not ok. Mobile no is ok. Information confirm by applicant wife.")])
     assert s.due == "App House (Information not ok)"
     s = _sum([_rt(1, "OFFICE", "Information ok. Applicant said the LOI is ibase generated. No sign required.")])

@@ -1,6 +1,6 @@
-# Verify Report Builder — Version 20 (ভেরিফাই রিপোর্ট বিল্ডার)
+# Verify Report Builder — Version 22 (ভেরিফাই রিপোর্ট বিল্ডার)
 
-**Version 20.1.0** · Prime Bank PLC · LankaBangla Finance · Barikoi Technologies Limited
+**Version 22.0.0** · Prime Bank PLC · LankaBangla Finance · Barikoi Technologies Limited
 
 Windows ও Mac এর জন্য ডেস্কটপ সফটওয়্যার। Verify ড্যাশবোর্ড থেকে Prime Bank PLC-এর ফাইল সংগ্রহ করে **দৈনিক সাবমিশন ট্র্যাকার** (Complete + Incomplete, Excel + PDF) বানায় এবং **সরাসরি ব্যাংককে ইমেইল** পাঠায়।
 **Verify থেকে শুধু তথ্য পড়ে (GET); কোনো তথ্য বদলায় না।** লগইন পাসওয়ার্ড ও ইমেইলের App Password কোথাও সংরক্ষণ হয় না।
@@ -171,6 +171,9 @@ Chrome → `chrome://extensions` → **Developer mode** চালু → **Load 
 - **লাইভ ৯০ দিনের ডেটায় ফল:** ১৫২৫ সারির মধ্যে ৫৯৪টিতে Appointment ও ২১৫টিতে নতুন ট্রিপের কারণে SLA restart; SLA Breach ৫১১ থেকে ১০২।
 
 ---
+
+### Version 22.0.0 (৩ ডিসেম্বর) — Done / Due-এর আরও অনেক কীওয়ার্ড
+ড্যাশবোর্ডের Prime Bank-এর সব রিমার্ক (৫,৭৩১ ফাইল, ১২,১৭৫ রকম রিমার্ক) পড়ে নতুন কীওয়ার্ড: অফিসে না বসা / ট্রান্সফার / ফিল্ড-ভিত্তিক কাজ = “Not stationed at given office” (Information ok থাকলেও Due), LOI সামনে সই না হওয়া (entry restricted) = স্বাভাবিক, Done; নতুন সিগনেটরি সই করলে আগের সিগনেটরির সমস্যা আর Due নয়; ভুয়া LOI, হার্ড কপি যাচাই হয় না, ব্যাংক স্টেটমেন্টে আবেদনকারীর সাহায্য লাগবে, অ্যাকাউন্ট সক্রিয় নয় ইত্যাদি। বিস্তারিত RELEASE_NOTES.md-তে।
 
 ### Version 20.1.0 (১ ডিসেম্বর) — মাসিক বিল ঠিক করা
 In / Out শুধু ঢাকা উত্তর/দক্ষিণ ও চট্টগ্রাম সিটি কর্পোরেশন দিয়ে (ঠিকানার পিন), SLA জরিমানা শুধু প্যাকেজে, ব্যাংকের Excel-এ শুধু Invoice / Details / Penalty (আলাদা Internal Check ফাইল), HD লোগো, নতুন ফোন নম্বর।
